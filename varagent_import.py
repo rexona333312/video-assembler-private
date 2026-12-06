@@ -10,10 +10,13 @@ import tempfile
 import time
 
 from avatar_templates import AVATAR_TEMPLATES, probe_video
+from episode_style import EPISODE_SCHEMA, catalog as theme_catalog, normalize_episode
 from geographic_maps import graphic_placeholder, is_geo_scene
 from narrative_templates import carousel_groups
 from presets import library_catalog, validate_scene, validate_tracks, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from reference_templates import comparison_groups
+from source_credit import photo_caption
+from still_treatment import TREATMENTS, ENTRANCES, media_meta
 from text_overlays import normalize_text_cues
 
 AUTOMATIC_PLANNING_ENABLED = False  # Disabled at the user's request.
@@ -64,6 +67,12 @@ blend для overlay: alpha/screen/green, opacity 0..1. Для Light Leaks opaci
 Переходы по смысловым границам, не на каждом стыке. Окно симметрично вокруг стыка,
 0.2–2 с у кодового перехода, помещается в соседние сцены и не пересекает другие окна.
 Внутри серии фото/сравнения переходов нет. Пустые массивы означают обычный монтаж.
+episode — паспорт эпизода: theme из episode_themes и целый seed; без явного выбора верни
+текущий episode из входа. Тема меняет палитру, подложку и тон всех шаблонов.
+still_treatments — необязательная подача кадров-фото без шаблона: chunk_id и treatment
+(full_bleed/dark_mat/editorial_frame/archive_card), entrance для archive_card или пустая строка.
+media_kind сцены: ai_video, ai_still (сгенерированная иллюстрация) или real_photo. ai_still
+НИКОГДА не оформляется как архивное фото: для него только обычный полноэкранный показ.
 При validation_feedback исправь указанный конфликт, сохрани остальные корректные
 решения. Если шаблон несовместим с исходными границами и речью, замени его другим
 подходящим шаблоном или убери конкретную вставку; не повторяй тот же конфликт.
@@ -90,7 +99,13 @@ PLAN_SCHEMA = _object({
         "boundary_index": _integer, "kind": _string, "duration": _number,
         "params_json": _string, "asset": _string, "blend": _string,
         "opacity": _number, "reason": _string})},
+    "episode": EPISODE_SCHEMA,
+    "still_treatments": {"type": "array", "items": _object({
+        "chunk_id": _integer, "treatment": {"type": "string", "enum": list(TREATMENTS)},
+        "entrance": {"type": "string", "enum": ["", *ENTRANCES]}, "reason": _string})},
 })
+# Older uploaded plans may omit these; the three original tracks stay mandatory.
+OPTIONAL_PLAN_KEYS = ("episode", "still_treatments")
 
 
 def _finite(value, label, low=0, high=86400):
@@ -132,11 +147,65 @@ def _run(args, cancel=None, timeout=1800, progress=None):
                     process.wait()
 
 
-def inspect_project(folder, minutes=0):
+def _image_size(path):
+    try:
+        from PIL import Image
+        with Image.open(path) as image:
+            return image.size
+    except Exception:  # An unreadable still keeps working; only its metadata is missing.
+        return None
+
+
+def parse_window(window):
+    """{start_sec, duration_sec} or {scene_from, scene_to} (1-based VarAgent scene numbers, inclusive)."""
+    if window is None:
+        return None
+    if not isinstance(window, dict):
+        raise ValueError("Окно: нужен объект")
+    window = {k: v for k, v in window.items() if v not in (None, "")}
+    if not window:
+        return None
+    if "scene_from" in window or "scene_to" in window:
+        first, last = window.get("scene_from"), window.get("scene_to", window.get("scene_from"))
+        if any(isinstance(v, bool) or not isinstance(v, int) for v in (first, last)) or not 1 <= first <= last:
+            raise ValueError("Окно: scene_from/scene_to — номера сцен от 1, scene_from <= scene_to")
+        return {"scene_from": first, "scene_to": last}
+    start = _finite(window.get("start_sec"), "Окно: start_sec")
+    duration = _finite(window.get("duration_sec"), "Окно: duration_sec", low=1/30)
+    return {"start_sec": start, "duration_sec": duration}
+
+
+def _apply_window(normalized, duration, window):
+    if "scene_from" in window:
+        if window["scene_to"] > len(normalized):
+            raise ValueError(f"Окно: в проекте {len(normalized)} сцен")
+        start, end = normalized[window["scene_from"]-1]["start"], normalized[window["scene_to"]-1]["end"]
+    else:
+        start = window["start_sec"]
+        end = min(duration, start + window["duration_sec"])
+    # Window edges sit on the 30-fps grid, so the trimmed edge scenes render frame-exactly.
+    start, end = round(start*30)/30, min(duration, round(end*30)/30)
+    if end - start < 1/30 or start >= duration:
+        raise ValueError("Окно выходит за пределы озвучки")
+    picked = []
+    for chunk in normalized:
+        lo, hi = max(chunk["start"], start), min(chunk["end"], end)
+        if hi - lo < 1/30 - 1e-9:
+            continue
+        # Trimming an edge scene keeps its source in sync: the clip starts where the full scene would be.
+        chunk["varagent_source"] = {"head": lo - chunk["start"], "full_duration": chunk["duration"]}
+        chunk.update(start=lo-start, end=hi-start, duration=hi-lo)
+        picked.append(chunk)
+    picked[0]["start"] = 0
+    return picked, start, end
+
+
+def inspect_project(folder, minutes=0, window=None):
     root = Path(folder).expanduser().resolve()
     if not root.is_dir():
         raise ValueError("Папка VarAgent не найдена")
     minutes = _finite(minutes, "Длительность фрагмента, мин", high=240)
+    window = parse_window(window)
     try:
         montage = json.loads((root / "montage_plan.json").read_text(encoding="utf-8-sig"))
         transcript = json.loads((root / "transcription.json").read_text(encoding="utf-8-sig"))
@@ -160,6 +229,7 @@ def inspect_project(folder, minutes=0):
                            "query": f"VarAgent scene {index+1}", "type": "video", "preset": "PHOTO_STATIC",
                            "params": {"fit": "cover", "zoom_start": 0, "zoom_end": 0},
                            "scene_id": str(clip.get("chapter_id") or f"varagent_{index}"),
+                           "varagent_clip": index + 1,
                            "visual_intent": str(clip.get("visual_intent", ""))[:1800],
                            "reason": str(clip.get("reason", ""))[:800],
                            "editor_note_ru": "Сохранён исходный видеоряд VarAgent"})
@@ -168,10 +238,18 @@ def inspect_project(folder, minutes=0):
     if abs(cursor-duration) > .05:
         raise ValueError("Конец montage_plan не совпадает с audioDuration")
     normalized[-1].update(end=duration, duration=duration-normalized[-1]["start"])
-    if minutes:
+    offset, window_info = 0.0, None
+    if window:
+        normalized, offset, window_end = _apply_window(normalized, duration, window)
+        duration = window_end - offset
+        window_info = {**window, "start": offset, "end": window_end,
+                       "first_scene": normalized[0]["varagent_clip"], "last_scene": normalized[-1]["varagent_clip"]}
+    elif minutes:
         # A trial ends at an existing cut, so no scene or spoken timing is invented.
         normalized = [c for c in normalized if c["start"] < minutes*60]
         duration = normalized[-1]["end"]
+    for number, chunk in enumerate(normalized):
+        chunk["id"] = number
     words = transcript.get("words") or transcript.get("transcription")
     if not isinstance(words, list) or not words:
         raise ValueError("В transcription.json нет таймкодов слов")
@@ -184,40 +262,49 @@ def inspect_project(folder, minutes=0):
         if end <= start or start < previous:
             raise ValueError("Таймкоды слов VarAgent должны идти по порядку")
         previous = start
-        if start < duration:
-            timed.append({"word": word["text"].strip(), "start": start, "end": min(end, duration)})
+        if offset <= start < offset + duration:
+            timed.append({"word": word["text"].strip(), "start": start - offset, "end": min(end - offset, duration)})
     if not timed:
         raise ValueError("В выбранном фрагменте нет речи")
     for chunk in normalized:
         chunk["text"] = " ".join(w["word"] for w in timed if chunk["start"] <= w["start"] < chunk["end"])
     sources = []
     for chunk in normalized:
-        hint, number = file_hints[chunk['id']]
+        clip_index = chunk["varagent_clip"] - 1
+        hint, number = file_hints[clip_index]
         parts = Path(hint).parts if isinstance(hint, str) else ()
         valid_hint = len(parts) == 1 or (len(parts) == 2 and parts[0] in {'vid_img', 'generated'})
         if (not valid_hint or '\\' in hint
                 or Path(hint).suffix.lower() not in IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
                 or type(number) is not int or number < 1):
-            raise ValueError(f"Сцена {chunk['id']+1}: неверное имя исходного файла")
+            raise ValueError(f"Сцена {clip_index+1}: неверное имя исходного файла")
         suffix = Path(hint).suffix
         candidates = [root/hint if len(parts) == 2 else root/'vid_img'/hint,
                       root/'vid_img'/f'{number:03d}{suffix}', root/'vid_img'/f'{number}{suffix}']
         # A failed video generation may have an approved still fallback in generated/.
         stills = [root/folder/f'{stem}{ext}' for folder in ('generated', 'vid_img')
                   for stem in (f'{number:03d}', str(number)) for ext in sorted(IMAGE_EXTENSIONS)]
-        original = clips[chunk['id']]
-        candidates = stills + candidates if original.get('source') == 'real_photo' else candidates + stills
+        original = clips[clip_index]
+        real_photo = original.get('source') == 'real_photo'
+        candidates = stills + candidates if real_photo else candidates + stills
         path = next((p.resolve() for p in candidates if p.is_file() and p.resolve().is_relative_to(root)), None)
         if path is None:
-            raise ValueError(f"Нет чистого исходника сцены {chunk['id']+1} в vid_img/generated. Готовый MP4 может содержать запечённую графику и не используется")
+            raise ValueError(f"Нет чистого исходника сцены {clip_index+1} в vid_img/generated. Готовый MP4 может содержать запечённую графику и не используется")
         sources.append(str(path))
         if path.suffix.lower() in IMAGE_EXTENSIONS:
             chunk['type'] = 'photo'
+            # Only an explicit source:"real_photo" is a record; any other still is a generated illustration.
+            chunk['media_kind'] = 'real_photo' if real_photo else 'ai_still'
+            size = _image_size(path)
+            if size:
+                chunk['media_meta'] = media_meta(*size)
             meta = original.get('real_meta')
-            if isinstance(meta, dict):
-                chunk['_photo_caption'] = {key: ' '.join(meta[field].split())[:limit]
-                                           for field, key, limit in [('title', 'caption_title', 88), ('credit_text', 'caption_text', 80)]
-                                           if isinstance(meta.get(field), str) and meta[field].strip()}
+            if real_photo and isinstance(meta, dict):
+                caption = photo_caption(meta)
+                if caption:
+                    chunk['_photo_caption'] = caption
+        else:
+            chunk['media_kind'] = 'ai_video'
     audios = sorted(p for p in root.glob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".flac"})
     if len(audios) != 1:
         raise ValueError("В корне проекта нужна одна исходная озвучка MP3/WAV/M4A/FLAC")
@@ -226,7 +313,7 @@ def inspect_project(folder, minutes=0):
         raise ValueError("Неверный язык transcription.json")
     return {"root": str(root), "source_files": sources, "audio": str(audios[0]),
             "duration": duration, "full_duration": montage["audioDuration"], "chunks": normalized,
-            "words": timed, "language": language.split("-")[0].lower(),
+            "words": timed, "language": language.split("-")[0].lower(), "window": window_info,
             "theme": str(montage.get("theme", "")), "chapters": montage.get("chapters", [])}
 
 
@@ -258,7 +345,12 @@ def import_media(info, scene_dir, progress, cancel=None):
         args = ['ffmpeg', '-nostdin', '-v', 'error', '-n']
         duration = probe_video(source)['duration']
         # Match VarAgent: trim a long source at original speed; slow down a short one.
-        timing = f'setpts=(PTS-STARTPTS)/{min(1,duration/target):.12f}'
+        # A window may cut into a scene: its speed comes from the full scene, then the cut-off head is skipped.
+        window = chunk.get('varagent_source') or {}
+        full = window.get('full_duration', target)
+        timing = f'setpts=(PTS-STARTPTS)/{min(1,duration/full):.12f}'
+        if window.get('head', 0) > 1e-6:
+            timing += f",trim=start={window['head']:.6f},setpts=PTS-STARTPTS"
         filters = f'{timing},fps=30,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop_duration={target}'
         args += ['-i', source, '-map', '0:v:0', '-an', '-vf', filters, '-frames:v', str(frames),
                  '-c:v', 'libx264', '-threads', '4', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
@@ -267,7 +359,9 @@ def import_media(info, scene_dir, progress, cancel=None):
         if not destination.is_file():
             raise RuntimeError(f"Не подготовлена сцена {chunk['id']+1}")
     voice = Path(scene_dir) / "voiceover.wav"
-    _run(["ffmpeg", "-nostdin", "-v", "error", "-n", "-i", info["audio"], "-t", str(info["duration"]),
+    offset = (info.get("window") or {}).get("start", 0)
+    _run(["ffmpeg", "-nostdin", "-v", "error", "-n", *(["-ss", f"{offset:.6f}"] if offset else []),
+          "-i", info["audio"], "-t", str(info["duration"]),
           "-map", "0:a:0", "-c:a", "pcm_s16le", "-ar", "48000", str(voice)], cancel)
     return {"chunks": chunks, "assets": assets, "audio_path": str(voice),
             "audio_duration": info["duration"], "language": info["language"],
@@ -275,7 +369,8 @@ def import_media(info, scene_dir, progress, cancel=None):
             "varagent": {"source_dir": info["root"], "full_duration": info["full_duration"],
                          "base_chunks": copy.deepcopy(chunks), "words": info["words"],
                          "theme": info["theme"], "chapters": info["chapters"], "motion_planned": False,
-                         "source_files": info['source_files'], "source_kind": "clean_vid_img"}}
+                         "source_files": info['source_files'], "source_kind": "clean_vid_img",
+                         "window": info.get("window")}}
 
 
 def planning_input(session, catalog):
@@ -284,6 +379,9 @@ def planning_input(session, catalog):
             "template_rules": catalog.get("instructions", ""),
             "audio_duration": session["audio_duration"], "language": session["language"],
             "theme": source["theme"], "chapters": source["chapters"],
+            "episode": normalize_episode(session.get("episode")), "episode_themes": theme_catalog(),
+            "still_treatment_options": {"real_photo": list(TREATMENTS), "ai_still": ["full_bleed"],
+                                        "archive_entrances": list(ENTRANCES)},
             "chunks": [{k: v for k, v in c.items() if k not in {"files", "params", "query"}}
                        for c in source["base_chunks"]],
             "words": [{"index": i, **w} for i, w in enumerate(source["words"])],
@@ -362,10 +460,15 @@ def _index(value, chunks):
 
 def apply_motion_plan(session, plan, cancel=None, dry_run=False):
     """Only graphics may change; the imported footage and scene timing stay locked."""
-    if not isinstance(plan, dict) or any(not isinstance(plan.get(k), list) for k in PLAN_SCHEMA["properties"]):
+    tracks = [k for k in PLAN_SCHEMA["properties"] if k not in OPTIONAL_PLAN_KEYS]
+    if not isinstance(plan, dict) or any(not isinstance(plan.get(k), list) for k in tracks):
         raise ValueError("Нужны массивы scene_updates, text_cues и transitions")
-    if any(len(plan[k]) > 2000 or any(not isinstance(r, dict) for r in plan[k]) for k in PLAN_SCHEMA["properties"]):
+    plan = {**plan, "still_treatments": plan.get("still_treatments") or []}
+    if not isinstance(plan["still_treatments"], list):
+        raise ValueError("still_treatments: нужен массив")
+    if any(len(plan[k]) > 2000 or any(not isinstance(r, dict) for r in plan[k]) for k in [*tracks, "still_treatments"]):
         raise ValueError("План моушна: максимум 2000 объектов на дорожку")
+    episode = normalize_episode(plan.get("episode"), session.get("episode"))
     chunks = copy.deepcopy(session["varagent"]["base_chunks"])
     downloads = Path(session["scene_dir"]) / "downloads"
     selected, frames = set(), []
@@ -386,14 +489,34 @@ def apply_motion_plan(session, plan, cancel=None, dry_run=False):
         if mode == "frame":
             offset = _finite(item.get("frame_offset", 0), "frame_offset", high=max(0, chunk["duration"]-1/30))
             chunk["type"] = "photo"
+            if chunk.get("media_kind") == "ai_video":
+                chunk["media_kind"] = "ai_still"  # A frame of generated footage is still a generated image.
             if Path(chunk["files"][0]).suffix.lower() not in IMAGE_EXTENSIONS or is_geo_scene(chunk) or template == 'data_comparison':
                 frames.append((index, offset, chunk["files"][0]))
                 chunk["files"] = [f"varagent_frame_{index:04d}_{round(offset*30):06d}.jpg"]
+        if chunk.get("media_kind") == "ai_still" and (template.startswith("paper_card_") or chunk["params"].get("archival")):
+            raise ValueError(f"chunk_id={index}: ИИ-стоп-кадр нельзя оформлять как архивное фото "
+                             f"({template}{', archival' if chunk['params'].get('archival') else ''})")
         try:
             validate_scene(chunk)
         except (ValueError, KeyError, TypeError) as exc:
             count = round(chunk['end']*30)-round(chunk['start']*30)
             raise ValueError(f"chunk_id={index}, template={template}, frames={count}: {exc}") from exc
+    treated = set()
+    for item in plan["still_treatments"]:
+        index = _index(item.get("chunk_id"), chunks)
+        chunk = chunks[index]
+        treatment, entrance = item.get("treatment"), item.get("entrance") or ""
+        if index in treated:
+            raise ValueError("still_treatments: одна подача на chunk_id")
+        treated.add(index)
+        if treatment not in TREATMENTS or (entrance and entrance not in ENTRANCES):
+            raise ValueError(f"still_treatments chunk_id={index}: неизвестная подача или вход")
+        if chunk.get("template") or chunk["type"] != "photo":
+            raise ValueError(f"still_treatments chunk_id={index}: подача только для фото без шаблона")
+        if chunk.get("media_kind") == "ai_still" and treatment != "full_bleed":
+            raise ValueError(f"still_treatments chunk_id={index}: ИИ-стоп-кадр показывается только full_bleed, не как архивное фото")
+        chunk["params"] = {**chunk["params"], "still_treatment": treatment, **({"entrance": entrance} if entrance else {})}
     carousel_groups(chunks)
     comparison_groups(chunks)
     transitions = []
@@ -443,6 +566,6 @@ def apply_motion_plan(session, plan, cancel=None, dry_run=False):
                                     "varagent_frame": {"source": source, "offset": offset}}
     _check_cancelled(cancel)
     session.update(chunks=chunks, transitions=transitions, text_cues=text, audio_tracks=[], assets=assets,
-                   file_overrides={}, downloads_complete=True)
+                   file_overrides={}, downloads_complete=True, episode=episode)
     session["varagent"]["motion_planned"] = True
     return chunks, transitions, text

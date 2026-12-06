@@ -36,6 +36,8 @@ from editorial_planning import graphics_target, graphics_summary, PLANNER_RULES
 from shot_planning import (EDITING_RULES, apply_photo_intent, retrieval_groups, shot_context, editing_summary)
 from geographic_maps import is_geo_scene, graphic_placeholder
 from varagent_import import inspect_project, import_media, planning_input, codex_plan, apply_motion_plan, PLAN_SCHEMA
+from episode_style import catalog as theme_catalog, normalize_episode, seed_from_text
+from source_credit import photo_caption
 from avatar_templates import (AVATAR_TEMPLATES, validate_video_mode, planner_payload,
                               resolve_avatar_chunks, probe_video, ai_prompt_manifest, timeline_summary,
                               validate_avatar_workflow, validate_dreamina_chunks, avatar_tasks, avatar_span, avatar_interval,
@@ -644,8 +646,11 @@ def import_varagent():
     if not isinstance(body, dict) or not isinstance(body.get("folder"), str):
         return jsonify(error="Укажи путь к папке VarAgent"), 400
     try:
-        info = inspect_project(body["folder"], body.get("minutes", 1))
+        window = body.get("window")
+        info = inspect_project(body["folder"], 0 if window else body.get("minutes", 1), window)
         target = graphics_target(body.get("motion_graphics_target", 70))
+        # The base seed follows the project folder, so re-imports of one episode keep their variation.
+        episode = normalize_episode(body.get("episode"), {"seed": seed_from_text(info["root"])})
         if info["language"] not in LANGUAGES:
             raise ValueError("Язык проекта не поддержан: " + info["language"])
         for key in ("audio",):
@@ -658,7 +663,8 @@ def import_varagent():
     session = {"scene_name": scene_name, "scene_dir": scene_dir, "chunks": [], "assets": {},
                "busy": True, "cancel": threading.Event(), "video_mode": "faceless", "avatar_workflow": "library",
                "avatar_library": [], "avatar_assignments": {}, "motion_graphics_target": target,
-               "processing_mode": "fast", "transitions": [], "text_cues": [], "audio_tracks": []}
+               "processing_mode": "fast", "transitions": [], "text_cues": [], "audio_tracks": [],
+               "episode": episode}
     with _sessions_lock:
         _sessions[scene_name] = session
     messages = queue.Queue()
@@ -735,6 +741,7 @@ def timeline_input(scene_name):
                     "main_entity_type": session.get("main_entity_type", "species" if session.get("scientific_name") else "generic"),
                     "query_budget": session.get("query_budget", DEFAULT_QUERY_BUDGET),
                     "builtin_transitions": BUILTIN_TRANSITIONS,
+                    "episode": normalize_episode(session.get("episode")), "episode_themes": theme_catalog(),
                     **planner_payload(session, LUNA_INSTRUCTIONS, REMOTION_TEMPLATES)})
     if session.get("varagent"):
         payload = {**planning_input(session, _varagent_catalog(session)), "output_schema": PLAN_SCHEMA}
@@ -1233,6 +1240,7 @@ def import_timeline(existing_session=None, existing_timeline=None, force_search=
         elif isinstance(data, list):
             data = without_retired_templates({'chunks': data})['chunks']
         motion_target = graphics_target(data.get('motion_graphics_target',session.get('motion_graphics_target',70)) if isinstance(data,dict) else session.get('motion_graphics_target',70))
+        episode = normalize_episode(data.get("episode") if isinstance(data, dict) else None, session.get("episode"))
         video_mode = validate_video_mode(data.get("video_mode", session.get("video_mode", "faceless")) if isinstance(data, dict) else session.get("video_mode", "faceless"))
         avatar_workflow = validate_avatar_workflow(data.get("avatar_workflow", session.get("avatar_workflow", "library")) if isinstance(data, dict) else session.get("avatar_workflow", "library"))
         chunks = data.get("chunks") if isinstance(data, dict) else data
@@ -1366,7 +1374,7 @@ def import_timeline(existing_session=None, existing_timeline=None, force_search=
         try:
             def progress(message): messages.put(json.dumps({"progress": message}))
             _check_cancelled(session)
-            session.update({**project_search, "motion_graphics_target":motion_target, "video_mode": video_mode, "avatar_workflow": avatar_workflow, "chunks": normalized, "transitions": tracks.get("transitions", []),
+            session.update({**project_search, "motion_graphics_target":motion_target, "episode": episode, "video_mode": video_mode, "avatar_workflow": avatar_workflow, "chunks": normalized, "transitions": tracks.get("transitions", []),
                             "audio_tracks": tracks.get("audio_tracks", []), "text_cues": text_cues,
                             "downloads_complete": False})
             if force_search and not missing_only:
@@ -1379,7 +1387,7 @@ def import_timeline(existing_session=None, existing_timeline=None, force_search=
             session["youtube_health"] = {"failures": 0}
             session["file_overrides"] = {k:v for k,v in session.get("file_overrides", {}).items() if int(k) in selection_ids}
             with open(os.path.join(session["scene_dir"], "timeline.json"), "w", encoding="utf-8") as file:
-                json.dump({key: session[key] for key in ("motion_graphics_target", "video_mode", "avatar_workflow", "main_entity", "main_entity_type", "scientific_name", "query_budget", "chunks", "transitions", "audio_tracks", "text_cues")}, file, ensure_ascii=False, indent=2)
+                json.dump({key: session[key] for key in ("motion_graphics_target", "episode", "video_mode", "avatar_workflow", "main_entity", "main_entity_type", "scientific_name", "query_budget", "chunks", "transitions", "audio_tracks", "text_cues")}, file, ensure_ascii=False, indent=2)
             write_task_list(session["scene_dir"], text_cues)
             _save_project(session)
             messages.put(json.dumps({"text_tasks": True, "scene_name": session["scene_name"]}))
@@ -1553,6 +1561,18 @@ def import_timeline(existing_session=None, existing_timeline=None, force_search=
     threading.Thread(target=worker, daemon=True).start()
     return _sse_response(session, messages)
 
+def _legacy_media_kind(varagent, index, entry):
+    """Projects imported before media classification: re-read source:"real_photo" from the montage plan."""
+    files = [f for f in entry.get("_files", []) if f]
+    if not files or Path(files[0]).suffix.lower() not in IMAGE_EXTENSIONS:
+        return "ai_video"
+    try:
+        clips = json.loads(Path(varagent["source_dir"], "montage_plan.json").read_text(encoding="utf-8-sig"))["clips"]
+        return "real_photo" if clips[index].get("source") == "real_photo" else "ai_still"
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return "ai_still"  # Unknown origin is never presented as an archive record.
+
+
 def _prepare_build_chunks(session: dict, file_overrides: dict[int, list[str]] | None = None) -> list[dict]:
     if session.get("avatar_workflow") == "dreamina":
         validate_dreamina_chunks(session["chunks"], session["audio_duration"])
@@ -1576,7 +1596,7 @@ def _prepare_build_chunks(session: dict, file_overrides: dict[int, list[str]] | 
             selected = candidates if chunk["id"] in overrides else candidates[:1]
         if chunk.get("music_insert") and len(selected)>1:
             raise ValueError(f"Музыкальная вставка {chunk['id']+1}: выбери ровно один видеоклип")
-        entry = {key: chunk[key] for key in ("type", "query", "duration", "start", "end", "preset", "params", "effects", "layers", "panels", "template", "avatar", "media_origin", "ai_prompt", "music_insert", "scene_id", "shot_plan") if key in chunk}
+        entry = {key: chunk[key] for key in ("type", "query", "duration", "start", "end", "preset", "params", "effects", "layers", "panels", "template", "avatar", "media_origin", "ai_prompt", "music_insert", "scene_id", "shot_plan", "media_kind", "media_meta", "varagent_clip") if key in chunk}
         entry.update({"_chunk_id": chunk["id"], "_duration_override": chunk["duration"],
                       "_files": [os.path.join(session["scene_dir"], "downloads", name) if name else None for name in selected],
                       "credits": {name: f"{source_label}: {asset.get('source', 'Google Images')}"
@@ -1592,14 +1612,20 @@ def _prepare_build_chunks(session: dict, file_overrides: dict[int, list[str]] | 
                     and original.is_relative_to(root)
                     and original.relative_to(root).parts[0] in {'vid_img', 'generated'}):
                 entry.update(type='photo', _files=[str(original)], _media_names={original.name: selected[0]})
+        if varagent and 'media_kind' not in entry:
+            entry['media_kind'] = _legacy_media_kind(varagent, index, entry)
         captions = {}
         for name, path in zip(selected, entry['_files']):
             if not path or Path(path).suffix.lower() not in IMAGE_EXTENSIONS:
                 continue
             asset = session.get('assets', {}).get(name, {})
-            caption = {key: ' '.join(asset[key].split())[:limit]
-                       for key, limit in [('caption_title', 88), ('caption_text', 80)]
-                       if isinstance(asset.get(key), str) and asset[key].strip()}
+            if varagent or asset.get('generated_by_varagent'):
+                # Saved projects may still hold raw web-page titles: only clean titles and credits reach the screen.
+                caption = photo_caption(asset) if entry.get('media_kind') != 'ai_still' else {}
+            else:
+                caption = {key: ' '.join(asset[key].split())[:limit]
+                           for key, limit in [('caption_title', 88), ('caption_text', 80)]
+                           if isinstance(asset.get(key), str) and asset[key].strip()}
             source = asset.get('source')
             if not caption and isinstance(source, str) and source != 'Локальный файл':
                 caption['caption_text'] = f'{source_label}: {source}'[:80]
@@ -1805,6 +1831,7 @@ def assemble():
                 preview=body.get("preview", False),
                 cancel_event=session["cancel"],
                 photo_cards=True,
+                episode=normalize_episode(session.get("episode")),
             )
             _generate_markers(session["chunks"], scene_dir, scene_name, progress)
             msg_queue.put(json.dumps({

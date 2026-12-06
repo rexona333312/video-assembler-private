@@ -3,14 +3,14 @@ import {AbsoluteFill, Img, OffthreadVideo, continueRender, delayRender, staticFi
 
 export const VINTAGE_BACKGROUND = 'vintage11.png';
 export const VintageBackdrop = ({style}) => {
-  const {background, backdrop, backdropFade, backdropFrames} = useStage();
+  const {background, backdrop, backdropFade, backdropFrames, theme} = useStage();
   const frame = useCurrentFrame();
   const {width} = useVideoConfig();
   const blur = backdropFade > 0 ? Math.min(1, frame / backdropFade) : 1;
   const opacity = Math.max(0, Math.min(1, (backdropFrames - 1 - frame) / 10));
   const fill = {position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover'};
   return <AbsoluteFill style={style}>
-    <Img src={staticFile(background ?? VINTAGE_BACKGROUND)} style={fill} />
+    <Img src={staticFile(background ?? VINTAGE_BACKGROUND)} style={{...fill, filter: theme.backdropFilter}} />
     {backdrop && opacity > 0 && <OffthreadVideo src={staticFile(backdrop)} muted style={{
       ...fill, opacity, transform: `scale(${1 + .1 * blur})`,
       filter: `blur(${40 * width / 1920 * blur}px) brightness(${1 - .44 * blur})`,
@@ -29,6 +29,7 @@ export const THEMES = {
     paper: 'linear-gradient(135deg, #fcfaf5 0%, #f4efe6 48%, #e9e1d3 100%)',
     surface: '#efeeea', surfaceInk: '#171717', block: '#242424',
     grain: 0.05, weave: 0.35, flicker: 0.008, vignette: 0, desaturate: 0, tint: null, energy: 1,
+    backdropFilter: undefined, mat: '#14110d', matInk: '#f3ede2', frameSurface: '#efeeea', frameInk: '#171717',
   },
   // Cold, drained and unstable: heavy grain, a frame that will not sit still, blood instead of red.
   horror: {
@@ -38,6 +39,8 @@ export const THEMES = {
     surface: '#14161a', surfaceInk: '#e4dfd4', block: '#2b2e33',
     grain: 0.17, weave: 1.7, flicker: 0.055, vignette: 0.55, desaturate: 0.5,
     tint: {color: '#aebcc6', blend: 'multiply', opacity: 0.5}, energy: 1.5,
+    backdropFilter: 'grayscale(.55) brightness(.62) contrast(1.15)', mat: '#0b0d10', matInk: '#dfe3e6',
+    frameSurface: '#1a1d21', frameInk: '#e4dfd4',
   },
   // Field notebook: sand, ochre and amber, slow and even.
   paleo: {
@@ -47,6 +50,8 @@ export const THEMES = {
     surface: '#f1e7d0', surfaceInk: '#2a2013', block: '#2e2619',
     grain: 0.08, weave: 0.3, flicker: 0.01, vignette: 0.2, desaturate: 0.16,
     tint: {color: '#c9a36a', blend: 'soft-light', opacity: 0.3}, energy: 0.75,
+    backdropFilter: 'sepia(.7) saturate(1.35) hue-rotate(-6deg) brightness(1.18)', mat: '#2a2014', matInk: '#f6e9cc',
+    frameSurface: '#efe3c8', frameInk: '#2a2013',
   },
   // Magazine gloss: warm black, gold and clean white stock, lively.
   celebrity: {
@@ -56,6 +61,8 @@ export const THEMES = {
     surface: '#f6f3ec', surfaceInk: '#17130c', block: '#1b1711',
     grain: 0.045, weave: 0.25, flicker: 0.006, vignette: 0.24, desaturate: 0,
     tint: {color: '#ffcf8a', blend: 'soft-light', opacity: 0.13}, energy: 1.2,
+    backdropFilter: 'sepia(.6) saturate(1.6) brightness(.45) contrast(1.25)', mat: '#120f0a', matInk: '#f7ecd0',
+    frameSurface: '#fbf8f1', frameInk: '#17130c',
   },
 };
 
@@ -78,7 +85,7 @@ export const vary = (seed, n = 0) => {
 export const pick = (seed, options, n = 0) => options[Math.floor(vary(seed, n) * options.length) % options.length];
 export const useSeed = () => useContext(StageContext).seed;
 // File names are new on every render, so they are left out of the seed along with the theme.
-const UNSTABLE = /^(background|backdrop|picture\d?|source|left|right|avatar|tileBase|frames|theme|seed)$/;
+const UNSTABLE = /^(background|backdrop|picture\d?|source|left|right|avatar|tileBase|frames|theme|seed|episodeSeed)$/;
 
 // 0 while the scene plays, rising to 1 over its last `exit_frames`. Always 0 when no exit was asked for.
 // `delay` (0–1) holds an element back so a group can leave in order.
@@ -179,8 +186,12 @@ export const withStage = (Component, {film = true} = {}) => props => {
   const stage = {theme: THEMES[name] ?? THEMES.neutral,
     exitFrames: Math.max(0, props.exitFrames ?? props.motionParams?.exit_frames ?? 0),
     offset: props.frameOffset ?? 0, end: props.groupFrames ?? null,
-    background: props.archivePhoto ? props.background : undefined,
+    // The surface comes from the episode theme (Python passes it as `background`); vintage11 stays the fallback.
+    background: props.background,
     backdrop: props.backdrop, backdropFade: props.backdropFade ?? 0, backdropFrames: props.backdropFrames ?? 0,
-    seed: props.seed ?? props.motionParams?.seed ?? seedOf(JSON.stringify(props, (key, value) => UNSTABLE.test(key) ? undefined : value))};
+    // Scene content decides the small differences; the episode seed shifts all of them at once, so two episodes
+    // with the same footage still differ while a re-render of one scene stays identical.
+    seed: props.seed ?? props.motionParams?.seed ?? seedOf((props.episodeSeed === undefined ? '' : `${props.episodeSeed}|`) +
+      JSON.stringify(props, (key, value) => UNSTABLE.test(key) ? undefined : value))};
   return <StageContext.Provider value={stage}><Stage film={film && !props.archivePhoto}><Component {...props} /></Stage></StageContext.Provider>;
 };

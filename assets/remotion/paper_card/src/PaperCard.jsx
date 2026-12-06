@@ -4,6 +4,7 @@ import {MOTIONS} from './V2';
 import {useCoolvetica} from './Fonts';
 import {EASE_OUT, EASE_PEN, INK, MarkerStroke, RisingWords, clamp01, fitLines} from './TextKit';
 import {exitAt, pick, useExit, useStage, vary, VINTAGE_BACKGROUND, VintageBackdrop} from './Theme';
+import {CreditLine} from './PhotoStill';
 
 // A photographic print tossed onto a surface.
 //
@@ -115,7 +116,7 @@ export const PaperCard = ({picture, from, isVideo, pictureWidth, pictureHeight, 
   const captionText = motionParams.caption_text ?? motionParams.caption ?? '';
   const hasCaption = Boolean(captionTitle || captionText);
   useCoolvetica();
-  const luminance = useLuminance(staticFile(stage.background ?? VINTAGE_BACKGROUND), hasCaption && !motionParams.caption_color);
+  const luminance = useLuminance(staticFile(stage.background ?? VINTAGE_BACKGROUND), (hasCaption || Boolean(motionParams.photo_credit)) && !motionParams.caption_color);
 
   // ----- layout: the picture decides the card, never the other way round -----
   const cardScale = motionParams.card_scale ?? 1;
@@ -294,6 +295,9 @@ export const PaperCard = ({picture, from, isVideo, pictureWidth, pictureHeight, 
         </div>
       </> : scene}
       {captionLayer}
+      {motionParams.photo_credit && <CreditLine text={motionParams.photo_credit} k={k} align="right"
+        color={(luminance ?? 0.3) > 0.45 ? INK : '#f6f1e7'}
+        style={{position: 'absolute', right: 40 * k, bottom: 30 * k, opacity: .7 * clamp01((frame - arrival) / (fps * 0.4))}} />}
       {/* One pool of light for the surface and the card: brighter towards the lamp, falling off to the corners. */}
       {!archive && <><AbsoluteFill style={{background:
         'radial-gradient(ellipse 85% 85% at 30% 22%, rgba(255,244,226,.10) 0%, rgba(255,244,226,0) 60%)'}} />

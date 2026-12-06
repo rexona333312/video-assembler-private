@@ -1,12 +1,59 @@
-import {copyFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, unlinkSync} from 'node:fs';
-import {extname, resolve} from 'node:path';
+import {copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync, unlinkSync} from 'node:fs';
+import {extname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync, spawn} from 'node:child_process';
 import {startMapTiles} from './map-tiles.mjs';
 import {randomUUID} from 'node:crypto';
-import {availableParallelism, totalmem} from 'node:os';
+import {availableParallelism, homedir, totalmem} from 'node:os';
+
+// Browser choice: an explicit REMOTION_BROWSER_EXECUTABLE wins; otherwise Remotion's own downloaded
+// headless shell is used when present. Only on Linux, when that download is missing (remotion.media
+// unreachable), an already installed Chromium is used — macOS and Windows keep Remotion's default.
+const findFile = (dir, names, depth = 3) => {
+  if (depth < 0 || !existsSync(dir)) return null;
+  let entries;
+  try {entries = readdirSync(dir, {withFileTypes: true});} catch {return null;}
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isFile() && names.includes(entry.name)) return path;
+  }
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      const found = findFile(join(dir, entry.name), names, depth - 1);
+      if (found) return found;
+    }
+  }
+  return null;
+};
+export const browserExecutable = (root, env = process.env, platform = process.platform) => {
+  const explicit = env.REMOTION_BROWSER_EXECUTABLE?.trim();
+  if (explicit) {
+    if (!existsSync(explicit)) throw new Error('REMOTION_BROWSER_EXECUTABLE not found: ' + explicit);
+    return explicit;
+  }
+  if (platform !== 'linux') return null;
+  const own = findFile(resolve(root, 'node_modules/.remotion/chrome-headless-shell'),
+    ['chrome-headless-shell', 'headless_shell'], 4);
+  if (own) return null;
+  const bases = [env.PLAYWRIGHT_BROWSERS_PATH, '/opt/pw-browsers', join(homedir(), '.cache/ms-playwright')].filter(Boolean);
+  for (const base of bases) {
+    if (!existsSync(base)) continue;
+    const folders = readdirSync(base).sort().reverse();
+    for (const [prefix, names] of [['chromium_headless_shell-', ['chrome-headless-shell']], ['chromium-', ['chrome']]]) {
+      for (const folder of folders.filter(name => name.startsWith(prefix))) {
+        const found = findFile(join(base, folder), names, 2);
+        if (found) return found;
+      }
+    }
+  }
+  return null;
+};
 
 const args = process.argv.slice(2);
+if (args[0] === '--print-browser') {
+  console.log(browserExecutable(fileURLToPath(new URL('.', import.meta.url))) ?? 'remotion-default');
+  process.exit(0);
+}
 let job;
 if (args[0] === '--job') {
   job = JSON.parse(readFileSync(args[1], 'utf8'));
@@ -16,7 +63,7 @@ if (args[0] === '--job') {
   job = {composition: 'PaperCard', output, frames: Number(frames), width: Math.round(1920 * Number(scale)),
     height: Math.round(1080 * Number(scale)), props: {from}, media: {background, picture}};
 }
-if (!['DocumentaryScene', 'GeographicMap', 'PaperCard', 'PhotoCamera', 'AvatarScene', 'PersonIntro', 'HistoryTimeline', 'PhotoCarousel', 'ReferenceScene', 'TextScene', 'TransitionWindow'].includes(job.composition)
+if (!['DocumentaryScene', 'GeographicMap', 'PaperCard', 'PhotoStill', 'PhotoCamera', 'AvatarScene', 'PersonIntro', 'HistoryTimeline', 'PhotoCarousel', 'ReferenceScene', 'TextScene', 'TransitionWindow'].includes(job.composition)
     || !Number.isInteger(job.frames) || job.frames < 1
     || !Number.isInteger(job.width) || !Number.isInteger(job.height) || job.width < 2 || job.height < 2) {
   throw new Error('Invalid render job');
@@ -72,6 +119,8 @@ try {
     && availableParallelism() >= 8 && totalmem() >= 12 * 1024 ** 3;
   const isMap = job.composition === 'GeographicMap';
   const useAngle = process.platform === 'darwin' && (process.arch === 'arm64' || fastPhotoCamera);
+  const browser = browserExecutable(root);
+  if (browser) renderArgs.push('--browser-executable', browser);
   const run = (options) => new Promise(resolveRun=>{
     const child=spawn(resolve(root, 'node_modules', '.bin', 'remotion'),
       [...renderArgs,...options,'--overwrite'],{cwd:root,stdio:'inherit'});

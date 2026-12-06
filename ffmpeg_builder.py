@@ -25,6 +25,9 @@ from geographic_maps import is_geo_scene, geographic_params, graphic_placeholder
 from editorial_planning import graphics_summary
 from shot_planning import editing_summary
 from automatic_sfx import extra_scene_sfx, transition_sfx, distribute_sfx
+from episode_style import active_episode, current_episode, theme_asset
+from still_treatment import (REMOTION_TREATMENTS, ai_still_camera, archive_entrance, choose_real_photo,
+                             has_default_camera)
 
 
 W, H = 1920, 1080
@@ -36,7 +39,13 @@ def check_ffmpeg() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
-def build_video(
+def build_video(*args, episode=None, **kwargs):
+    """Build with the episode passport (theme, base seed) active for every Remotion render."""
+    with active_episode(episode):
+        return _build_video(*args, **kwargs)
+
+
+def _build_video(
     chunks: list[dict],
     scene_dir: str,
     scene_name: str,
@@ -142,6 +151,8 @@ def build_video(
     definitions += Path(__file__).with_name('documentary_templates.py').read_text()
     definitions += Path(__file__).with_name('geographic_maps.py').read_text()
     definitions += Path(__file__).with_name("shot_planning.py").read_text()
+    definitions += Path(__file__).with_name("still_treatment.py").read_text()
+    definitions += Path(__file__).with_name("episode_style.py").read_text()
     definitions += GEODATA_PATH.read_text()
     definitions += (REMOTION_CARD/'map-tiles.mjs').read_text()
     renderer_hash = hashlib.sha256(definitions.encode()).hexdigest()
@@ -151,6 +162,10 @@ def build_video(
     last_video = None
     follows_video = False
     cursor = 0.0
+    episode = current_episode()
+    theme_backdrop = ASSETS_ROOT / theme_asset(episode, "backdrop")
+    previous_treatment, archive_at = None, -10
+    treatments = {}
     def progress(message):
         if progress_callback:
             progress_callback(message)
@@ -208,7 +223,31 @@ def build_video(
         # Native patches mix clean scene renders; downloaded overlays are applied above them.
         if i in native_scenes:
             local_transitions = []
-        signature = {"renderer": renderer_hash, "scene": chunk, "files": files,
+        image_still = (photo_cards and bool(files) and all(p and Path(p).suffix.lower() in IMAGE_EXTENSIONS for p in files)
+                       and chunk.get("template") not in AVATAR_TEMPLATES and not is_geo_scene(chunk)
+                       and chunk.get("template") != "data_comparison")
+        kind = chunk.get("media_kind") or "real_photo"  # Older projects without classification: searched real photos.
+        treatment = None
+        if image_still and not chunk.get("template"):
+            if kind == "real_photo":
+                treatment = choose_real_photo(chunk, episode["seed"], previous_treatment,
+                                              archive_used_recently=i - archive_at < 4)
+                previous_treatment = treatment
+                if treatment == "archive_card":
+                    archive_at = i
+            else:
+                treatment = "full_bleed"  # Generated stills join the footage; never an archive print.
+            chunk = dict(chunk)
+            if treatment == "full_bleed" and has_default_camera(chunk):
+                preset_name, camera = ai_still_camera(chunk, episode["seed"])
+                chunk.update(preset=preset_name, params={**chunk.get("params", {}), "fit": "auto", **camera})
+            if treatment == "full_bleed" and kind == "real_photo":
+                credit = chunk.get("_photo_captions", {}).get(os.path.basename(files[0]), {}).get("photo_credit")
+                if credit:
+                    chunk["credits"] = {**chunk.get("credits", {}), os.path.basename(files[0]): credit}
+            treatments[chunk_idx] = treatment
+        signature = {"renderer": renderer_hash, "scene": chunk, "files": files, "episode": episode,
+                     "treatment": treatment,
                      "duration": duration, "size": [width, height], "transitions": local_transitions}
         group = next((group for group in groups if i in group), None)
         carousel = None
@@ -234,13 +273,13 @@ def build_video(
             signature["comparison"] = comparison
         fingerprints = []
         params = chunk.get("params", {})
-        background = (VINTAGE_BACKGROUND
-                      if chunk.get("template") and chunk["template"] not in AVATAR_TEMPLATES else None)
+        background = (theme_backdrop
+                      if (chunk.get("template") and chunk["template"] not in AVATAR_TEMPLATES)
+                      or treatment in REMOTION_TREATMENTS else None)
         archive = None
-        if (photo_cards and any(Path(path).suffix.lower() in IMAGE_EXTENSIONS for path in files if path)
-                and chunk.get("template") not in AVATAR_TEMPLATES
-                and not is_geo_scene(chunk) and chunk.get("template") != "data_comparison"):
-            background = asset_path(params.get("paper") or "paper/paper2.jpg", {"paper"})
+        # Only a real photo shown as an archive card gets the paper surface and the blurred footage behind it.
+        if treatment == "archive_card":
+            background = asset_path(params.get("paper") or theme_asset(episode, "archive_paper"), {"paper"})
             next_files = resolved_files.get(i + 1, [])
             returns_to_video = bool(next_files) and all(Path(p).suffix.lower() in VIDEO_EXTENSIONS for p in next_files if p)
             archive = {"background": str(background), "fade": min(10, last_frame-first_frame-1) if follows_video else 0,
@@ -268,10 +307,20 @@ def build_video(
                 warnings.append({"chunk_id": chunk_idx, "message": message}); progress(message)
             before = len(warnings)
             archive_options = {"archive": archive} if archive else {}
-            used = (_render_remotion_template(files[0], temp_path, duration, chunk, width, height,
-                                              local_transitions, warn, background, progress, carousel, comparison, **archive_options)
-                    if chunk.get("template") else
-                    _render_preset(files, temp_path, duration, chunk, width, height, local_transitions, warn, **archive_options))
+            if treatment == "archive_card":
+                card = {**chunk, "template": "paper_card_bottom_left",
+                        "params": {"tape": "none", **chunk.get("params", {}), "entrance": archive_entrance(chunk, episode["seed"])}}
+                used = _render_remotion_template(files[0], temp_path, duration, card, width, height,
+                                                 local_transitions, warn, background, progress, archive=archive)
+            elif treatment in REMOTION_TREATMENTS:
+                used = _render_remotion_template(files[0], temp_path, duration, {**chunk, "template": "photo_still",
+                                                 "params": {**chunk.get("params", {}), "still_treatment": treatment}},
+                                                 width, height, local_transitions, warn, background, progress)
+            elif chunk.get("template"):
+                used = _render_remotion_template(files[0], temp_path, duration, chunk, width, height,
+                                                 local_transitions, warn, background, progress, carousel, comparison, **archive_options)
+            else:
+                used = _render_preset(files, temp_path, duration, chunk, width, height, local_transitions, warn)
             with open(temp_path+".json", "w", encoding="utf-8") as file:
                 json.dump(warnings[before:], file, ensure_ascii=False)
         media_names = chunk.get("_media_names", {})
@@ -369,7 +418,8 @@ def build_video(
                    "automatic_sfx": [{"asset":track.get('asset') or 'sfx/'+Path(track['_path']).name,
                         "start":track['start'],"end":track['end'],"gain_db":track.get('gain_db',0),
                         "source_start":track.get('_source_start',0)} for track in automatic_tracks],
-                   "photo_camera_backend": "ffmpeg"}, report, ensure_ascii=False, indent=2)
+                   "photo_camera_backend": "ffmpeg", "episode": episode,
+                   "still_treatments": {str(k): v for k, v in treatments.items()}}, report, ensure_ascii=False, indent=2)
     return output_path, chunk_used_files
 
 
@@ -520,6 +570,8 @@ def _render_preset(files, output, duration, scene, width=W, height=H, transition
             os.replace(output+".part.mp4", output)
             return used
     if archive and len(files) == 1 and Path(files[0]).suffix.lower() in IMAGE_EXTENSIONS:
+        if scene.get("media_kind") == "ai_still":
+            raise ValueError("ИИ-стоп-кадр нельзя оформлять как архивное фото")
         card = {**scene, "template": "paper_card_bottom_left", "params": {"tape": "none", **scene.get("params", {})}}
         return _render_remotion_template(files[0], output, duration, card, width, height,
                                          transitions, progress, archive["background"], archive=archive)
@@ -552,8 +604,10 @@ def _template_whoosh():
 
 def _render_remotion_template(source, output, duration, scene, width, height, transitions, progress, background, cutout_progress=None, carousel=None, comparison=None, archive=None):
     template = scene["template"]
-    if template not in REMOTION_TEMPLATES:
+    if template not in REMOTION_TEMPLATES and template != "photo_still":
         raise ValueError(f"Неизвестный Remotion-шаблон: {template}")
+    if archive and scene.get("media_kind") == "ai_still":
+        raise ValueError("ИИ-стоп-кадр нельзя оформлять как архивное фото")
     if not shutil.which("node") or not (REMOTION_CARD / "node_modules" / ".bin" / "remotion").exists():
         raise RuntimeError("Для Remotion установите Node.js и выполните npm ci в assets/remotion/paper_card")
     with tempfile.TemporaryDirectory(dir=os.path.dirname(output)) as folder:
@@ -571,7 +625,12 @@ def _render_remotion_template(source, output, duration, scene, width, height, tr
                     media["backdrop"] = motion
             render_remotion(composition, card, round(duration * FPS), width, height, props, media)
 
-        if is_geo_scene(scene):
+        if template == "photo_still":
+            caption = scene.get("_photo_captions", {}).get(os.path.basename(source), {})
+            render("PhotoStill", {"variant": scene["params"]["still_treatment"],
+                                  "motionParams": {**caption, **scene.get("params", {})}},
+                   {"background": background, "picture": source})
+        elif is_geo_scene(scene):
             render('GeographicMap', {'geo':geographic_params(scene.get('params',{}),round(duration*FPS))},{})
         elif template in DOCUMENTARY_TEMPLATES:
             render('DocumentaryScene', {'variant':template,'motionParams':documentary_params(template,scene.get('params',{}),round(duration*FPS))},
@@ -612,7 +671,7 @@ def _render_remotion_template(source, output, duration, scene, width, height, tr
                 caption = scene.get("_photo_captions", {}).get(os.path.basename(source), {})
                 params = {**caption, **params, "archive_still": True}
                 params.setdefault("exit_frames", archive["exit"])
-            render("PaperCard", {"from": REMOTION_TEMPLATES[template], "motionParams": params},
+            render("PaperCard", {"from": params.get("entrance") or REMOTION_TEMPLATES[template], "motionParams": params},
                    {"background": background, "picture": source})
         # Existing FFmpeg graph applies attribution, looks, and timeline overlays to the card.
         credit = ("; ".join(c for c in comparison["credits"] if c) if comparison

@@ -508,6 +508,24 @@
         </dialog>
         <label class="input-label" for="varagentMinutes">Первые минуты · 0 — весь ролик</label>
         <input id="varagentMinutes" type="number" min="0" max="240" step="0.5" value="1" style="width:80px">
+        <label class="input-label" for="varagentWindowStart">Тестовое окно · начало и длительность, с (пусто — по минутам выше)</label>
+        <div style="display:flex;gap:8px;align-items:center;margin:4px 0">
+          <input id="varagentWindowStart" type="number" min="0" step="0.1" placeholder="начало" style="width:90px">
+          <input id="varagentWindowDuration" type="number" min="0.1" step="0.1" placeholder="длит." style="width:90px">
+          <span style="color:#a99bbd">или сцены</span>
+          <input id="varagentSceneFrom" type="number" min="1" step="1" placeholder="с №" style="width:70px">
+          <input id="varagentSceneTo" type="number" min="1" step="1" placeholder="по №" style="width:70px">
+        </div>
+        <label class="input-label" for="varagentTheme">Тема эпизода</label>
+        <div style="display:flex;gap:8px;align-items:center;margin:4px 0">
+          <select id="varagentTheme" style="flex:1;padding:6px;background:#151022;color:#e6def4;border:1px solid #342747;border-radius:8px">
+            <option value="neutral">neutral — нейтральный документальный</option>
+            <option value="horror">horror — холодный и тревожный</option>
+            <option value="paleo">paleo — полевой блокнот, охра</option>
+            <option value="celebrity">celebrity — журнальный глянец, золото</option>
+          </select>
+          <input id="varagentSeed" type="number" min="0" step="1" placeholder="seed (авто)" style="width:110px">
+        </div>
         <p style="font-size:12px;color:#a99bbd">Только локальный импорт готовых сцен из vid_img. Запросы к Codex отключены.</p>
         <button class="btn-run" id="varagentBtn" onclick="startVaragent()">Импортировать без подбора</button>
       </details>
@@ -1000,6 +1018,19 @@
     }
   }
 
+  function varagentWindow() {
+    const num = id => $(id).value === '' ? null : Number($(id).value);
+    if (num('varagentSceneFrom') !== null) return {scene_from:num('varagentSceneFrom'), scene_to:num('varagentSceneTo') ?? num('varagentSceneFrom')};
+    if (num('varagentWindowStart') !== null && num('varagentWindowDuration') !== null)
+      return {start_sec:num('varagentWindowStart'), duration_sec:num('varagentWindowDuration')};
+    return null;
+  }
+  function varagentEpisode() {
+    const episode = {theme:$('varagentTheme').value};
+    if ($('varagentSeed').value !== '') episode.seed = Number($('varagentSeed').value);
+    return episode;
+  }
+
   function startVaragent() {
     const folder = $('varagentFolder').value.trim();
     if (!folder) { showErr('Укажи путь к папке проекта VarAgent'); return; }
@@ -1010,7 +1041,8 @@
     show('prog');
     aborter = new AbortController();
     fetch('/import_varagent', {method:'POST', headers:{'Content-Type':'application/json'}, signal:aborter.signal,
-      body:JSON.stringify({folder, minutes:Number($('varagentMinutes').value), motion_graphics_target:Number($('graphicsTarget').value)})})
+      body:JSON.stringify({folder, minutes:Number($('varagentMinutes').value), window:varagentWindow(),
+        episode:varagentEpisode(), motion_graphics_target:Number($('graphicsTarget').value)})})
       .then(varagentResponse).catch(e=>{ if(e.name !== 'AbortError') {showErr(e.message); endRun();} });
   }
 

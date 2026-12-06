@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from episode_style import current_episode
+
 REMOTION_PROJECT = Path(__file__).resolve().parent / "assets/remotion/paper_card"
 
 
@@ -24,7 +26,16 @@ def remotion_source_hash():
     return digest.hexdigest()
 
 
+def episode_props(props):
+    """Theme and base seed of the episode being built; explicit props of a scene win."""
+    episode = current_episode()
+    if not episode:
+        return props
+    return {"theme": episode["theme"], "episodeSeed": episode["seed"], **props}
+
+
 def render_remotion(composition, output, frames, width, height, props, media):
+    props = episode_props(props)
     if not shutil.which("node") or not (REMOTION_PROJECT / "node_modules/.bin/remotion").is_file():
         raise ValueError("Для Remotion установите Node.js и выполните npm ci в assets/remotion/paper_card")
     with tempfile.TemporaryDirectory(prefix=".remotion_", dir=Path(output).parent) as folder:

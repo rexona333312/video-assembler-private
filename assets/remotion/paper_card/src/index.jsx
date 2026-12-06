@@ -9,13 +9,14 @@ import {AvatarScene} from './AvatarScene';
 import {DocumentaryScene} from './DocumentaryScene';
 import {GeographicMap} from './GeographicMap';
 import {PaperCard} from './PaperCard';
+import {PhotoStill} from './PhotoStill';
 import {Composition, registerRoot} from 'remotion';
 import {withStage} from './Theme';
 
 // Themed scenes. Avatars, maps, the photo camera and transition windows are left as they were.
 const Themed = {DocumentaryScene: withStage(DocumentaryScene), ReferenceScene: withStage(ReferenceScene),
   PhotoCarousel: withStage(PhotoCarousel), HistoryTimeline: withStage(HistoryTimeline), PersonIntro: withStage(PersonIntro),
-  PaperCard: withStage(PaperCard), TextScene: withStage(TextScene, {film: false})};
+  PaperCard: withStage(PaperCard), PhotoStill: withStage(PhotoStill), TextScene: withStage(TextScene, {film: false})};
 
 const Root = () => (<>
   <Composition id="DocumentaryScene" component={Themed.DocumentaryScene} width={1920} height={1080} fps={30}
@@ -57,6 +58,9 @@ const Root = () => (<>
       pictureHeight: 1080,
     }}
   />
+  <Composition id="PhotoStill" component={Themed.PhotoStill} width={1920} height={1080} fps={30}
+    durationInFrames={150} defaultProps={{variant: 'dark_mat', motionParams: {}, pictureWidth: 1600, pictureHeight: 1000}}
+    calculateMetadata={({props}) => ({durationInFrames: props.frames ?? 150})} />
   <Composition id="TextScene" component={Themed.TextScene} width={1920} height={1080} fps={30}
     durationInFrames={150} defaultProps={{cues: []}}
     calculateMetadata={({props}) => ({durationInFrames: props.frames ?? 150})} />
