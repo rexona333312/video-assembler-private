@@ -519,6 +519,7 @@
         <label class="input-label" for="varagentTheme">Тема эпизода</label>
         <div style="display:flex;gap:8px;align-items:center;margin:4px 0">
           <select id="varagentTheme" style="flex:1;padding:6px;background:#151022;color:#e6def4;border:1px solid #342747;border-radius:8px">
+            <option value="">авто — не повторять прошлые выпуски</option>
             <option value="neutral">neutral — нейтральный документальный</option>
             <option value="horror">horror — холодный и тревожный</option>
             <option value="paleo">paleo — полевой блокнот, охра</option>
@@ -526,6 +527,31 @@
           </select>
           <input id="varagentSeed" type="number" min="0" step="1" placeholder="seed (авто)" style="width:110px">
         </div>
+        <label class="input-label" for="varagentHook">Паспорт выпуска · зацепка и физика движения (пусто — по истории канала)</label>
+        <div style="display:flex;gap:8px;align-items:center;margin:4px 0">
+          <select id="varagentHook" style="flex:1;padding:6px;background:#151022;color:#e6def4;border:1px solid #342747;border-radius:8px">
+            <option value="">зацепка: авто</option>
+            <option value="cold_clean_cinema">cold_clean_cinema — чистое кино</option>
+            <option value="dossier_zoom">dossier_zoom — досье, приближение</option>
+            <option value="stat_impact">stat_impact — удар цифрой</option>
+            <option value="contrast_cut">contrast_cut — контраст на склейках</option>
+          </select>
+          <select id="varagentProfile" style="flex:1;padding:6px;background:#151022;color:#e6def4;border:1px solid #342747;border-radius:8px">
+            <option value="">физика: авто</option>
+            <option value="editorial_crisp">editorial_crisp</option>
+            <option value="snappy_doc">snappy_doc</option>
+            <option value="heavy_cinematic">heavy_cinematic</option>
+            <option value="hard_cut_punch">hard_cut_punch</option>
+          </select>
+        </div>
+        <label class="input-label" for="varagentPlanCheck">Проверка загружаемого плана</label>
+        <select id="varagentPlanCheck" style="width:100%;margin:4px 0;padding:6px;background:#151022;color:#e6def4;border:1px solid #342747;border-radius:8px">
+          <option value="">авто — строго для планов с ролями energy, старые планы как раньше (с отчётом)</option>
+          <option value="strict">строго — отклонить план с нарушениями и показать отчёт</option>
+          <option value="fix">авто-исправление — убрать слабейшие нарушающие вставки</option>
+        </select>
+        <div id="varagentPassport" style="font-size:12px;color:#a99bbd;white-space:pre-wrap;margin:4px 0"></div>
+        <button class="btn-new" id="varagentRecord" onclick="recordEpisode()" style="margin:4px 0">Записать выпуск в историю канала</button>
         <p style="font-size:12px;color:#a99bbd">Только локальный импорт готовых сцен из vid_img. Запросы к Codex отключены.</p>
         <button class="btn-run" id="varagentBtn" onclick="startVaragent()">Импортировать без подбора</button>
       </details>
@@ -1026,9 +1052,27 @@
     return null;
   }
   function varagentEpisode() {
-    const episode = {theme:$('varagentTheme').value};
+    const episode = {};
+    if ($('varagentTheme').value) episode.theme = $('varagentTheme').value;
+    if ($('varagentHook').value) episode.hook_style = $('varagentHook').value;
+    if ($('varagentProfile').value) episode.motion_profile = $('varagentProfile').value;
     if ($('varagentSeed').value !== '') episode.seed = Number($('varagentSeed').value);
     return episode;
+  }
+  function showPassport(episode) {
+    if (!episode || !$('varagentPassport')) return;
+    $('varagentPassport').textContent = `Паспорт: ${episode.theme} · ${episode.hook_style || 'без зацепки'} · ${episode.motion_profile}` +
+      ` · графика ${episode.density_target}%\nмодули: ${(episode.allowed_modules || ['все']).join(', ')}` +
+      (episode.banned_modules?.length ? `\nотключены: ${episode.banned_modules.join(', ')}` : '');
+  }
+  function recordEpisode() {
+    if (!S.scene) { showErr('Сначала импортируй проект'); return; }
+    fetch('/channel_history/record', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({scene_name:S.scene})}).then(r => r.json().then(d => {
+        if (!r.ok) throw new Error(d.error || 'Ошибка');
+        showPassport(d.entry.passport);
+        $('varagentPassport').textContent += `\nЗаписано в ${d.path}; доминирующие модули: ${d.entry.dominant_modules.join(', ') || '—'}`;
+      })).catch(e => showErr(e.message));
   }
 
   function startVaragent() {
@@ -1086,6 +1130,7 @@
       fd.append('brightdata_mode', $('brightdataToggle').checked ? '1' : '0');
       fd.append('youtube_mode', $('youtubeToggle').checked ? '1' : '0');
       fd.append('processing_mode', $('qualityToggle').checked ? 'quality' : 'fast');
+      if ($('varagentPlanCheck')?.value) fd.append('plan_check', $('varagentPlanCheck').value);
       fetch('/import_timeline', {method:'POST', body:fd}).then(r => {
         if (!r.ok) return r.json().then(d => { throw new Error(d.error || 'Ошибка'); });
         if (r.headers.get('Content-Type')?.includes('application/json')) return r.json().then(onMsg);
@@ -1131,6 +1176,8 @@
       return;
     }
     if (d.varagent_ready) {
+      if (d.episode) showPassport(d.episode);
+      if (d.plan_report && d.plan_report.fixes?.length) showErr(`План исправлен автоматически: ${d.plan_report.fixes.length} правок, воздух ${d.plan_report.air_percent}%`);
       S.phase = 'ready';
       restoreProject(d.scene_name);
       return;

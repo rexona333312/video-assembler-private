@@ -57,17 +57,28 @@ def _weights(meta):
     return {"full_bleed": 0, "dark_mat": 4, "editorial_frame": 3, "archive_card": 1}
 
 
-def choose_real_photo(chunk, seed, previous=None, archive_used_recently=False):
-    """Explicit params.still_treatment wins; otherwise a seeded, orientation-aware rotation without repeats."""
+# Episode modules that switch treatments off (episode_style.MODULES).
+TREATMENT_MODULE = {"archive_card": "paper_card", "dark_mat": "photo_still", "editorial_frame": "photo_still"}
+
+
+def choose_real_photo(chunk, seed, previous=None, archive_used_recently=False, banned=()):
+    """Explicit params.still_treatment wins; otherwise a seeded, orientation-aware rotation without repeats.
+
+    `banned` — episode modules switched off for this episode: their treatments are never chosen automatically."""
     explicit = chunk.get("params", {}).get("still_treatment")
     if explicit:
         if explicit not in TREATMENTS:
             raise ValueError(f"still_treatment: выбери {'/'.join(TREATMENTS)}")
         return explicit
     weights = _weights(chunk.get("media_meta"))
+    for name in weights:
+        if TREATMENT_MODULE.get(name) in banned:
+            weights[name] = 0
+    if not any(weights.values()):
+        return "full_bleed"
     if previous in weights and sum(1 for w in weights.values() if w) > 1:
         weights[previous] = 0
-    if archive_used_recently:
+    if archive_used_recently and any(w for n, w in weights.items() if n != "archive_card"):
         weights["archive_card"] = 0
     total = sum(weights.values())
     point = unit(seed, chunk.get("start"), chunk.get("varagent_clip"), "treatment") * total
@@ -85,3 +96,27 @@ def archive_entrance(chunk, seed):
             raise ValueError(f"entrance: выбери {'/'.join(ENTRANCES)}")
         return explicit
     return ENTRANCES[int(unit(seed, chunk.get("start"), "entrance") * len(ENTRANCES)) % len(ENTRANCES)]
+
+
+def plan_treatments(chunks, seed, banned=(), is_still=None, archive_limit=None):
+    """Treatment of every still without a template, in timeline order — shared by the plan checker and the builder.
+
+    ai_still → full_bleed; real_photo → seeded rotation with an archive cooldown of 4 scenes and an optional limit."""
+    result, previous, archive_at, archives = {}, None, -10, 0
+    for index, chunk in enumerate(chunks):
+        still = is_still(index, chunk) if is_still else (chunk.get("type") == "photo" and not chunk.get("template"))
+        if not still or chunk.get("template"):
+            continue
+        if (chunk.get("media_kind") or "real_photo") != "real_photo":
+            result[index] = "full_bleed"
+            continue
+        limit_hit = archive_limit is not None and archives >= archive_limit
+        treatment = choose_real_photo(chunk, seed, previous, archive_used_recently=index - archive_at < 4 or limit_hit,
+                                      banned=banned)
+        if treatment == "archive_card" and limit_hit and not chunk.get("params", {}).get("still_treatment"):
+            treatment = "dark_mat" if "photo_still" not in banned else "full_bleed"
+        previous = treatment
+        if treatment == "archive_card":
+            archive_at, archives = index, archives + 1
+        result[index] = treatment
+    return result

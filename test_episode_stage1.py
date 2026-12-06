@@ -72,8 +72,9 @@ class StillTreatmentTests(unittest.TestCase):
 
 class EpisodeTests(unittest.TestCase):
     def test_episode_defaults_and_validation(self):
-        self.assertEqual(normalize_episode(None), {"theme": "neutral", "seed": 0})
-        self.assertEqual(normalize_episode({"theme": "horror"}, {"seed": 7}), {"theme": "horror", "seed": 7})
+        pick = lambda e: {k: e[k] for k in ("theme", "seed")}
+        self.assertEqual(pick(normalize_episode(None)), {"theme": "neutral", "seed": 0})
+        self.assertEqual(pick(normalize_episode({"theme": "horror"}, {"seed": 7})), {"theme": "horror", "seed": 7})
         with self.assertRaises(ValueError):
             normalize_episode({"theme": "neon"})
         with self.assertRaises(ValueError):
@@ -82,7 +83,7 @@ class EpisodeTests(unittest.TestCase):
     def test_renders_receive_theme_and_seed_only_inside_a_build(self):
         self.assertEqual(episode_props({"a": 1}), {"a": 1})
         with active_episode({"theme": "paleo", "seed": 5}):
-            self.assertEqual(episode_props({"a": 1}), {"theme": "paleo", "episodeSeed": 5, "a": 1})
+            self.assertEqual(episode_props({"a": 1}), {"theme": "paleo", "episodeSeed": 5, "motionProfile": "editorial_crisp", "a": 1})
             self.assertEqual(episode_props({"theme": "horror"})["theme"], "horror")
 
     def test_render_mjs_prefers_explicit_browser(self):
@@ -168,12 +169,12 @@ class WindowAndClassificationTests(unittest.TestCase):
     def test_old_plans_without_new_keys_still_apply_and_episode_travels(self):
         session = self.session()
         apply_motion_plan(session, {"scene_updates": [], "text_cues": [], "transitions": []})
-        self.assertEqual(session["episode"], {"theme": "neutral", "seed": 4})
+        self.assertEqual({k: session["episode"][k] for k in ("theme", "seed")}, {"theme": "neutral", "seed": 4})
         apply_motion_plan(session, {"scene_updates": [], "text_cues": [], "transitions": [],
                                     "episode": {"theme": "paleo", "seed": 9},
                                     "still_treatments": [{"chunk_id": 2, "treatment": "archive_card",
                                                           "entrance": "top", "reason": ""}]})
-        self.assertEqual(session["episode"], {"theme": "paleo", "seed": 9})
+        self.assertEqual({k: session["episode"][k] for k in ("theme", "seed")}, {"theme": "paleo", "seed": 9})
         self.assertEqual(session["chunks"][2]["params"]["still_treatment"], "archive_card")
         self.assertIn("episode", PLAN_SCHEMA["properties"])
 
@@ -195,8 +196,10 @@ class WindowAndClassificationTests(unittest.TestCase):
                                     "caption_text": "Wikidata / Wikimedia"}}
         for chunk in session["chunks"]:
             chunk.pop("media_kind")  # A project imported before classification.
+        session["chunks"][1].update(energy="impact", anchor_word=3)  # Stage 2: the scene role must reach the builder
         built = web._prepare_build_chunks(session)
         self.assertEqual([c["media_kind"] for c in built], ["ai_video", "ai_still", "real_photo", "ai_video"])
+        self.assertEqual((built[1]["energy"], built[1]["anchor_word"]), ("impact", 3))
         self.assertEqual(built[2]["_photo_captions"][name], {"photo_credit": "Wikidata / Wikimedia"})
 
 

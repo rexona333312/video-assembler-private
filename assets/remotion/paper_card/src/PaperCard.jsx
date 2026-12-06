@@ -3,7 +3,7 @@ import {AbsoluteFill, Img, Video, continueRender, delayRender, staticFile, useCu
 import {MOTIONS} from './V2';
 import {useCoolvetica} from './Fonts';
 import {EASE_OUT, EASE_PEN, INK, MarkerStroke, RisingWords, clamp01, fitLines} from './TextKit';
-import {exitAt, pick, useExit, useStage, vary, VINTAGE_BACKGROUND, VintageBackdrop} from './Theme';
+import {exitAt, motionEase, pick, useExit, useMotion, useStage, vary, VINTAGE_BACKGROUND, VintageBackdrop} from './Theme';
 import {CreditLine} from './PhotoStill';
 
 // A photographic print tossed onto a surface.
@@ -129,7 +129,12 @@ export const PaperCard = ({picture, from, isVideo, pictureWidth, pictureHeight, 
   const radius = (motionParams.corner_radius ?? 12) * k;
 
   // ----- timing -----
-  const arrival = Math.min(motionParams.arrival_frames ?? Math.round(fps * (archive ? 0.48 : 0.9)), Math.max(1, durationInFrames - 1 - lead));
+  // The episode's physics: a heavy profile lands slowly, a snappy one quickly, a hard cut has the print on the table
+  // from the first frame (no flight at all).
+  const motion = useMotion();
+  const nominal = Math.round(fps * (archive ? 0.48 : 0.9) * (motion.profile.length ?? 1));
+  const arrival = Math.min(motionParams.arrival_frames ?? nominal, Math.max(1, durationInFrames - 1 - lead));
+  const hardCut = motion.hardCut && motionParams.arrival_frames === undefined;
   const seconds = durationInFrames / fps;
   const life = durationInFrames <= 1 ? 0 : clamp01(frame / (durationInFrames - 1));
 
@@ -176,9 +181,9 @@ export const PaperCard = ({picture, from, isVideo, pictureWidth, pictureHeight, 
     dirX ? (width / 2 + reach) / Math.abs(dirX) : Infinity,
     dirY ? (height / 2 + reach) / Math.abs(dirY) : Infinity);
   const pose = f => {
-    const p = clamp01(f / arrival);
-    // Sliding friction: fast in, long even deceleration, no bounce back.
-    const s = 1 - Math.pow(1 - p, 3);
+    const p = hardCut ? 1 : clamp01(f / arrival);
+    // Sliding friction: fast in, long even deceleration, no bounce back. Other profiles use their own curve.
+    const s = motion.name === 'editorial_crisp' || hardCut ? 1 - Math.pow(1 - p, 3) : motionEase(p);
     const away = 1 - s;
     // The path bows sideways and straightens out as the card slows down.
     const bow = away * away * s * 4 * 150 * k * side;
@@ -186,12 +191,12 @@ export const PaperCard = ({picture, from, isVideo, pictureWidth, pictureHeight, 
     const y = dirY * distance * away + dirX * bow;
     const z = startHeight * Math.pow(away, 1.6);
     // Rotation is under-damped: it overshoots the resting angle by under a degree and settles.
-    const tau = Math.max(0, f / arrival);
-    const settle = archive ? s : 1 - Math.exp(-3.2 * tau) * (Math.cos(4.2 * tau) + 0.76 * Math.sin(4.2 * tau));
+    const tau = hardCut ? 8 : Math.max(0, f / arrival);
+    const settle = archive || hardCut ? s : 1 - Math.exp(-3.2 * tau) * (Math.cos(4.2 * tau) + 0.76 * Math.sin(4.2 * tau));
     const rz = lerp(restAngle - 11 * side * energy, restAngle, settle);
     // In the air the leading edge rides high; on landing the print flutters once on its air cushion.
     const t = Math.max(0, f - arrival * 0.72) / fps;
-    const flutter = archive ? 0 : Math.exp(-5 * t) * Math.sin(2 * Math.PI * 1.7 * t) * 1.1 * energy;
+    const flutter = archive || hardCut ? 0 : Math.exp(-5 * t) * Math.sin(2 * Math.PI * 1.7 * t) * 1.1 * energy;
     const rx = -dirY * 15 * away + flutter * (dirY || 0.6);
     const ry = dirX * 15 * away + flutter * (dirX || 0.6) * 0.7;
     // Stepping aside: the card leans into the move and straightens as it stops.
@@ -228,7 +233,8 @@ export const PaperCard = ({picture, from, isVideo, pictureWidth, pictureHeight, 
 
   const card = <div style={{position: 'absolute', left: -cardWidth / 2, top: -cardHeight / 2,
     width: cardWidth, height: cardHeight, padding: border, boxSizing: 'border-box', borderRadius: radius,
-    background: stage.theme.paper,
+    // Archive prints use the theme's own stock: aged in horror, sand in paleo, bright white in celebrity.
+    background: archive ? stage.theme.archivePaper ?? stage.theme.paper : stage.theme.paper,
     // Lit top/left edge, shaded bottom/right edge, and one pixel of paper thickness.
     boxShadow: `inset ${1.5 * k}px ${1.5 * k}px 0 rgba(255,255,255,.85), inset ${-1.5 * k}px ${-1.5 * k}px 0 rgba(96,78,58,.20), ${1 * k}px ${1.5 * k}px 0 #c9bfae`,
     outline: '1px solid transparent', backfaceVisibility: 'hidden',

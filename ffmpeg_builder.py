@@ -24,10 +24,11 @@ from documentary_templates import DOCUMENTARY_TEMPLATES, documentary_params, doc
 from geographic_maps import is_geo_scene, geographic_params, graphic_placeholder, DATA as GEODATA_PATH
 from editorial_planning import graphics_summary
 from shot_planning import editing_summary
-from automatic_sfx import extra_scene_sfx, transition_sfx, distribute_sfx
-from episode_style import active_episode, current_episode, theme_asset
-from still_treatment import (REMOTION_TREATMENTS, ai_still_camera, archive_entrance, choose_real_photo,
-                             has_default_camera)
+from automatic_sfx import extra_scene_sfx, transition_sfx, distribute_sfx, energy_timeline
+from episode_style import active_episode, active_scene, current_episode, theme_asset
+from plan_rules import archive_limit, check_plan, scene_energy
+from still_treatment import (REMOTION_TREATMENTS, ai_still_camera, archive_entrance, has_default_camera,
+                             plan_treatments)
 
 
 W, H = 1920, 1080
@@ -164,8 +165,16 @@ def _build_video(
     cursor = 0.0
     episode = current_episode()
     theme_backdrop = ASSETS_ROOT / theme_asset(episode, "backdrop")
-    previous_treatment, archive_at = None, -10
     treatments = {}
+
+    def image_still(index, chunk):
+        paths = [path if path and _filter_valid_files([path]) else None for path in resolved_files[index]]
+        return (photo_cards and bool(paths) and all(p and Path(p).suffix.lower() in IMAGE_EXTENSIONS for p in paths)
+                and chunk.get("template") not in AVATAR_TEMPLATES and not is_geo_scene(chunk)
+                and chunk.get("template") != "data_comparison")
+    # One shared decision with the plan checker: rotation, archive cooldown and limit, the episode's banned modules.
+    planned_treatments = plan_treatments(chunks, episode["seed"], banned=episode["banned_modules"], is_still=image_still,
+                                         archive_limit=archive_limit(float(chunks[-1].get("end", 0)) if chunks else 0))
     def progress(message):
         if progress_callback:
             progress_callback(message)
@@ -223,20 +232,9 @@ def _build_video(
         # Native patches mix clean scene renders; downloaded overlays are applied above them.
         if i in native_scenes:
             local_transitions = []
-        image_still = (photo_cards and bool(files) and all(p and Path(p).suffix.lower() in IMAGE_EXTENSIONS for p in files)
-                       and chunk.get("template") not in AVATAR_TEMPLATES and not is_geo_scene(chunk)
-                       and chunk.get("template") != "data_comparison")
         kind = chunk.get("media_kind") or "real_photo"  # Older projects without classification: searched real photos.
-        treatment = None
-        if image_still and not chunk.get("template"):
-            if kind == "real_photo":
-                treatment = choose_real_photo(chunk, episode["seed"], previous_treatment,
-                                              archive_used_recently=i - archive_at < 4)
-                previous_treatment = treatment
-                if treatment == "archive_card":
-                    archive_at = i
-            else:
-                treatment = "full_bleed"  # Generated stills join the footage; never an archive print.
+        treatment = planned_treatments.get(i)
+        if treatment:
             chunk = dict(chunk)
             if treatment == "full_bleed" and has_default_camera(chunk):
                 preset_name, camera = ai_still_camera(chunk, episode["seed"])
@@ -306,21 +304,23 @@ def _build_video(
             def warn(message):
                 warnings.append({"chunk_id": chunk_idx, "message": message}); progress(message)
             before = len(warnings)
-            archive_options = {"archive": archive} if archive else {}
-            if treatment == "archive_card":
-                card = {**chunk, "template": "paper_card_bottom_left",
-                        "params": {"tape": "none", **chunk.get("params", {}), "entrance": archive_entrance(chunk, episode["seed"])}}
-                used = _render_remotion_template(files[0], temp_path, duration, card, width, height,
-                                                 local_transitions, warn, background, progress, archive=archive)
-            elif treatment in REMOTION_TREATMENTS:
-                used = _render_remotion_template(files[0], temp_path, duration, {**chunk, "template": "photo_still",
-                                                 "params": {**chunk.get("params", {}), "still_treatment": treatment}},
-                                                 width, height, local_transitions, warn, background, progress)
-            elif chunk.get("template"):
-                used = _render_remotion_template(files[0], temp_path, duration, chunk, width, height,
-                                                 local_transitions, warn, background, progress, carousel, comparison, **archive_options)
-            else:
-                used = _render_preset(files, temp_path, duration, chunk, width, height, local_transitions, warn)
+            # Remotion reads the scene role (energy) next to the episode passport: entrance physics and exits.
+            with active_scene(scene_energy(chunk)):
+                archive_options = {"archive": archive} if archive else {}
+                if treatment == "archive_card":
+                    card = {**chunk, "template": "paper_card_bottom_left",
+                            "params": {"tape": "none", **chunk.get("params", {}), "entrance": archive_entrance(chunk, episode["seed"])}}
+                    used = _render_remotion_template(files[0], temp_path, duration, card, width, height,
+                                                     local_transitions, warn, background, progress, archive=archive)
+                elif treatment in REMOTION_TREATMENTS:
+                    used = _render_remotion_template(files[0], temp_path, duration, {**chunk, "template": "photo_still",
+                                                     "params": {**chunk.get("params", {}), "still_treatment": treatment}},
+                                                     width, height, local_transitions, warn, background, progress)
+                elif chunk.get("template"):
+                    used = _render_remotion_template(files[0], temp_path, duration, chunk, width, height,
+                                                     local_transitions, warn, background, progress, carousel, comparison, **archive_options)
+                else:
+                    used = _render_preset(files, temp_path, duration, chunk, width, height, local_transitions, warn)
             with open(temp_path+".json", "w", encoding="utf-8") as file:
                 json.dump(warnings[before:], file, ensure_ascii=False)
         media_names = chunk.get("_media_names", {})
@@ -345,7 +345,8 @@ def _build_video(
             for cue in documentary_sfx(chunk['template'],params,last_frame-first_frame):
                 template_tracks.append({'_path':str(asset_path(cue['asset'],{'sfx'})),
                     'start':scene_start+cue['start_frame']/FPS,'end':scene_start+cue['end_frame']/FPS,
-                    'preserve_gain':True,'gain_db':20*math.log10(.3),'loop':cue['loop'],'fade':0})
+                    'preserve_gain':True,'gain_db':20*math.log10(.3),'loop':cue['loop'],'fade':0,
+                    'energy':scene_energy(chunk)})
         if chunk.get("template") in REFERENCE_TEMPLATES and not is_geo_scene(chunk) and (not pair or i == pair[0]):
             frames = comparison["groupFrames"] if comparison else last_frame-first_frame
             for cue in reference_sfx(chunk["template"], params, frames):
@@ -353,13 +354,13 @@ def _build_video(
                                         "start": scene_start+cue["start_frame"]/FPS,
                                         "end": scene_start+cue["end_frame"]/FPS,
                                         "preserve_gain": True, "gain_db": 20*math.log10(.3),
-                                        "loop": cue["loop"], "fade": 0})
+                                        "loop": cue["loop"], "fade": 0, "energy": scene_energy(chunk)})
         event_params = (motion_params(chunk['template'], params, last_frame-first_frame)
                         if chunk.get('template') in ('text_highlight_split','lower_third_contrast') else params)
         for cue in extra_scene_sfx(chunk.get('template') or '', event_params, last_frame-first_frame):
             template_tracks.append({'asset':cue['asset'],'start':scene_start+cue['start_frame']/FPS,
                 'end':scene_start+cue['end_frame']/FPS,'preserve_gain':True,'gain_db':20*math.log10(.3),
-                'loop':cue['loop'],'fade':0})
+                'loop':cue['loop'],'fade':0,'energy':scene_energy(chunk)})
         if sound:
             sound_start = scene_start + sound_info["start_frame"] / FPS
             if sound_start >= last_frame / FPS:
@@ -368,7 +369,8 @@ def _build_video(
                                     "end": (sound_start + timeline_scroll_frames(last_frame-first_frame, chunk.get("params", {})) / FPS
                                             if chunk.get("template") == "history_timeline"
                                             else min(last_frame / FPS, sound_start + sound_duration)),
-                                    "loop": chunk.get("template") == "history_timeline", "fade": 0})
+                                    "loop": chunk.get("template") == "history_timeline", "fade": 0,
+                                    "energy": scene_energy(chunk)})
     check_cancelled()
     if native_cues:
         rendered = _finish_builtin_transitions(rendered, frame_ranges, native_cues, finishing,
@@ -393,8 +395,12 @@ def _build_video(
     output_path = os.path.join(scene_dir, "preview.mp4" if preview else f"{scene_name}.mp4")
     staging = output_path + ".building.mp4"
     _concat_with_xfade(rendered, staging)
-    automatic_tracks = distribute_sfx([*template_tracks, *text_sfx_tracks(text_rows), *transition_sfx(transitions)],
-        math.ceil(cursor*FPS)/FPS, seed=scene_name, manual_tracks=audio_tracks or [])
+    # SFX follow the scene roles and the motion profile: no automatic whoosh on every template.
+    candidate_tracks = [*template_tracks, *text_sfx_tracks(text_rows), *transition_sfx(transitions)]
+    sfx_decisions = []
+    automatic_tracks = distribute_sfx(candidate_tracks, math.ceil(cursor*FPS)/FPS, seed=f"{scene_name}|{episode['seed']}",
+        manual_tracks=audio_tracks or [], energies=energy_timeline(chunks, text_rows), profile=episode["motion_profile"],
+        log=sfx_decisions)
     if audio_path and os.path.exists(audio_path):
         progress("Смешиваю голос, музыку, ambience и SFX...")
         embedded = [{"_path": cue["path"], "start": cue["start"], "end": cue["end"],
@@ -419,6 +425,8 @@ def _build_video(
                         "start":track['start'],"end":track['end'],"gain_db":track.get('gain_db',0),
                         "source_start":track.get('_source_start',0)} for track in automatic_tracks],
                    "photo_camera_backend": "ffmpeg", "episode": episode,
+                   "plan_check": _plan_check(chunks, text_cues or [], episode),
+                   "sfx_candidates": len(candidate_tracks), "sfx_decisions": sfx_decisions,
                    "still_treatments": {str(k): v for k, v in treatments.items()}}, report, ensure_ascii=False, indent=2)
     return output_path, chunk_used_files
 
@@ -595,6 +603,15 @@ def _render_preset(files, output, duration, scene, width=W, height=H, transition
     if abs((_probe_duration(output) or 0)-duration) > .02:
         raise RuntimeError("Рендер сцены изменил длительность; финальная сборка остановлена")
     return used
+
+
+def _plan_check(chunks, text_cues, episode):
+    try:
+        report = check_plan(chunks, text_cues, episode)
+    except (ValueError, KeyError, TypeError) as exc:
+        return {"error": str(exc)}
+    return {key: report[key] for key in ("ok", "violations", "warnings", "air_percent", "graphics_percent",
+                                         "density_target", "hook", "planes", "energies")}
 
 
 def _template_whoosh():

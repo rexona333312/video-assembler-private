@@ -48,12 +48,10 @@ REMOTION_TEMPLATES = {
     **REFERENCE_TEMPLATES,
     **AVATAR_TEMPLATES,
 }
-REMOTION_SOUNDS = {name: {"asset": "sfx/whoosh.mp3", "start_frame": 0} for name in REMOTION_TEMPLATES}
+# No automatic whoosh on frame 0 of every template: sounds come from visible events (automatic_sfx.extra_scene_sfx,
+# reference/documentary SFX) and are then filtered by the scene's energy. Only the timeline keeps its scroll texture.
+REMOTION_SOUNDS = {name: None for name in REMOTION_TEMPLATES}
 REMOTION_SOUNDS["history_timeline"] = {"asset": "sfx/scrolling.mp3", "start_frame": 0}
-for _name in (*CAROUSEL_TEMPLATES, "map_annotations", *REFERENCE_TEMPLATES, *AVATAR_TEMPLATES):
-    REMOTION_SOUNDS[_name] = None
-for _name in ('map_geographic', *DOCUMENTARY_TEMPLATES):
-    REMOTION_SOUNDS[_name] = None
 REMOTION_TRANSITIONS = {
     "blur-reveal": {"description": "Remotion: раскрытие через расфокусировку", "duration": .7},
     "frosted-glass-wipe": {"description": "Remotion: проход матового стекла", "duration": .8},

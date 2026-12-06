@@ -1,13 +1,15 @@
 import React from 'react';
 import {Easing} from 'remotion';
-import {useTheme} from './Theme';
+import {motionEase, useTheme} from './Theme';
 
 // Shared typography helpers for the text templates. Everything here is a pure function of its
 // arguments: no timers, no unseeded randomness.
 
 export const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'};
 export const clamp01 = v => Math.min(1, Math.max(0, v));
-export const EASE_OUT = Easing.bezier(0.16, 1, 0.3, 1);
+// The episode's motion profile decides the entrance curve of every template (Theme.jsx MOTION_PROFILES):
+// editorial_crisp keeps the original bezier(0.16, 1, 0.3, 1); impact and hard_cut_punch land in 1–2 frames.
+export const EASE_OUT = t => motionEase(t);
 export const EASE_PEN = Easing.bezier(0.3, 0, 0.2, 1);
 export const INK = '#16130f';
 

@@ -32,11 +32,13 @@ from presets import PRESETS, library_catalog, validate_scene, validate_tracks, I
 from presets import dimensions, BUILTIN_TRANSITIONS, REMOTION_TEMPLATES, TRANSITION_INSTRUCTIONS
 from narrative_templates import SPEECH_TEXT, carousel_groups
 from reference_templates import comparison_groups
-from editorial_planning import graphics_target, graphics_summary, PLANNER_RULES
+from editorial_planning import graphics_target, graphics_summary, PLANNER_RULES, strip_frame_defaults
 from shot_planning import (EDITING_RULES, apply_photo_intent, retrieval_groups, shot_context, editing_summary)
 from geographic_maps import is_geo_scene, graphic_placeholder
-from varagent_import import inspect_project, import_media, planning_input, codex_plan, apply_motion_plan, PLAN_SCHEMA
-from episode_style import catalog as theme_catalog, normalize_episode, seed_from_text
+from varagent_import import (inspect_project, import_media, planning_input, codex_plan, apply_motion_plan, PLAN_SCHEMA,
+                             PLAN_CHECK_MODES)
+from episode_style import (catalog as theme_catalog, normalize_episode, seed_from_text, next_passport, load_history,
+                           record_episode, history_path, passport_catalog)
 from source_credit import photo_caption
 from avatar_templates import (AVATAR_TEMPLATES, validate_video_mode, planner_payload,
                               resolve_avatar_chunks, probe_video, ai_prompt_manifest, timeline_summary,
@@ -282,10 +284,14 @@ LUNA_INSTRUCTIONS = (
 )
 
 LUNA_INSTRUCTIONS += PLANNER_RULES + EDITING_RULES + (
-    "SFX добавляет сборщик по событиям анимации: текстовые акценты и whoosh чередуются между тремя вариантами каждой группы. "
-    "Вход панелей, смена карточек, пункты списков, точки/маршруты карты и приближение документа уже озвучиваются автоматически. "
+    "SFX добавляет сборщик по роли сцены (energy) и профилю движения: breather/context — тишина или тихая фактура, "
+    "emphasis — изредка мягкий клик или маркер, impact — удар/whoosh с паузой между ударами. "
     "Не дублируй эти эффекты в audio_tracks; cut, crossfade, обычная камера и растворения остаются без автоматического SFX. "
+    "episode — паспорт выпуска: тема, hook_style первых 45–60 с, motion_profile, density_target, allowed_modules и "
+    "banned_modules; бери шаблоны только из allowed_modules и никогда из banned_modules. "
 )
+# Reference frame numbers left the prompt: entrance frames are computed from speech, energy and the motion profile.
+LUNA_INSTRUCTIONS = strip_frame_defaults(LUNA_INSTRUCTIONS)
 
 
 def _bind_shots_to_words(chunks, session):
@@ -504,7 +510,7 @@ def prepare():
     if processing_mode not in _PROCESSING_MODES:
         return jsonify({"error": "Режим обработки: fast или quality"}), 400
     try:
-        motion_target=graphics_target(float(request.form.get('motion_graphics_target',70)))
+        motion_target=graphics_target(float(request.form.get('motion_graphics_target',45)))
     except (ValueError,TypeError) as exc:
         return jsonify({'error':str(exc)}),400
     try:
@@ -648,9 +654,12 @@ def import_varagent():
     try:
         window = body.get("window")
         info = inspect_project(body["folder"], 0 if window else body.get("minutes", 1), window)
-        target = graphics_target(body.get("motion_graphics_target", 70))
-        # The base seed follows the project folder, so re-imports of one episode keep their variation.
-        episode = normalize_episode(body.get("episode"), {"seed": seed_from_text(info["root"])})
+        # The base seed follows the project folder, so re-imports of one episode keep their variation; the rest of the
+        # passport avoids the channel's last episodes unless the user chose it explicitly.
+        chosen = body.get("episode") if isinstance(body.get("episode"), dict) else {}
+        seed = chosen.get("seed") if chosen.get("seed") is not None else seed_from_text(info["root"])
+        episode = normalize_episode(chosen, next_passport(load_history(), seed, project=info["root"], overrides=chosen))
+        target = graphics_target(body.get("motion_graphics_target", episode["density_target"]))
         if info["language"] not in LANGUAGES:
             raise ValueError("Язык проекта не поддержан: " + info["language"])
         for key in ("audio",):
@@ -680,7 +689,7 @@ def import_varagent():
             Path(scene_dir, "luna_input.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
             _save_assets(session)
             progress("Готовые сцены и таймкоды импортированы. Автоматический подбор отключён")
-            messages.put(json.dumps({"varagent_ready": True, "scene_name": scene_name}))
+            messages.put(json.dumps({"varagent_ready": True, "scene_name": scene_name, "episode": session["episode"]}))
         except Exception as exc:
             messages.put(json.dumps({"error": str(exc), "varagent_available": bool(session.get("varagent")), "scene_name": scene_name}))
         finally:
@@ -719,12 +728,47 @@ def _import_varagent_motion(session, uploaded):
     if not uploaded or not _claim_session(session):
         return jsonify(error="Нужен JSON плана моушна и свободный проект"), 400
     try:
+        mode = request.form.get("plan_check") if request else None
+        if mode:
+            if mode not in PLAN_CHECK_MODES:
+                raise ValueError(f"plan_check: {'/'.join(PLAN_CHECK_MODES)}")
+            session["plan_check"] = mode
         _save_varagent_plan(session, json.load(uploaded))
-        return jsonify(varagent_ready=True, scene_name=session["scene_name"])
+        report = session.get("plan_report") or {}
+        return jsonify(varagent_ready=True, scene_name=session["scene_name"], episode=session.get("episode"),
+                       plan_report={k: report.get(k) for k in ("ok", "mode", "fixes", "violations", "warnings",
+                                                               "air_percent", "graphics_percent")})
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         return jsonify(error=str(exc)), 400
     finally:
         _release_session(session)
+
+
+@app.route("/channel_history")
+def channel_history():
+    """The channel's memory and the passport a new episode would get now."""
+    try:
+        history = load_history()
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 500
+    return jsonify(path=str(history_path()), episodes=history["episodes"],
+                   next=next_passport(history, seed_from_text(len(history["episodes"]))), catalog=passport_catalog())
+
+
+@app.route("/channel_history/record", methods=["POST"])
+def channel_history_record():
+    """Remember a finished episode, so the next passports avoid its theme, hook, physics and main modules."""
+    body = request.get_json(silent=True) or {}
+    session = _get_session(body.get("scene_name", "")) if isinstance(body, dict) else None
+    if not session:
+        return jsonify(error="Проект не найден"), 404
+    project = (session.get("varagent") or {}).get("source_dir") or session["scene_dir"]
+    try:
+        entry = record_episode(session.get("episode"), project, session.get("chunks", []), session.get("text_cues", []),
+                               title=session.get("scene_name", ""))
+    except (OSError, ValueError) as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify(entry=entry, path=str(history_path()))
 
 
 @app.route("/timeline_input/<scene_name>")
@@ -830,10 +874,10 @@ def project(scene_name):
                     "avatar_workflow": session.get("avatar_workflow", "library"),
                     "avatar_tasks": avatar_tasks(session) if session.get("avatar_workflow") == "dreamina" else [],
                     "avatar_summary": timeline_summary(session["chunks"]),
-                    "graphics_summary": graphics_summary(session['chunks'],session.get('text_cues',[]),session.get('motion_graphics_target',70)),
+                    "graphics_summary": graphics_summary(session['chunks'],session.get('text_cues',[]),session.get('motion_graphics_target',45)),
                     "shot_editing": editing_summary(session["chunks"], session.get("transitions", [])),
                     "selection_review": selection_review(session["chunks"],session["assets"],session.get("file_overrides",{})),
-                    "motion_graphics_target": session.get('motion_graphics_target',70),
+                    "motion_graphics_target": session.get('motion_graphics_target',45),
                     "text_cues": session.get("text_cues", []),
                     "main_entity": session.get("main_entity", ""), "scientific_name": session.get("scientific_name", ""),
                     "main_entity_type": session.get("main_entity_type", "species" if session.get("scientific_name") else "generic"),
@@ -1239,7 +1283,7 @@ def import_timeline(existing_session=None, existing_timeline=None, force_search=
             data = without_retired_templates(data)
         elif isinstance(data, list):
             data = without_retired_templates({'chunks': data})['chunks']
-        motion_target = graphics_target(data.get('motion_graphics_target',session.get('motion_graphics_target',70)) if isinstance(data,dict) else session.get('motion_graphics_target',70))
+        motion_target = graphics_target(data.get('motion_graphics_target',session.get('motion_graphics_target',45)) if isinstance(data,dict) else session.get('motion_graphics_target',45))
         episode = normalize_episode(data.get("episode") if isinstance(data, dict) else None, session.get("episode"))
         video_mode = validate_video_mode(data.get("video_mode", session.get("video_mode", "faceless")) if isinstance(data, dict) else session.get("video_mode", "faceless"))
         avatar_workflow = validate_avatar_workflow(data.get("avatar_workflow", session.get("avatar_workflow", "library")) if isinstance(data, dict) else session.get("avatar_workflow", "library"))
@@ -1596,7 +1640,7 @@ def _prepare_build_chunks(session: dict, file_overrides: dict[int, list[str]] | 
             selected = candidates if chunk["id"] in overrides else candidates[:1]
         if chunk.get("music_insert") and len(selected)>1:
             raise ValueError(f"Музыкальная вставка {chunk['id']+1}: выбери ровно один видеоклип")
-        entry = {key: chunk[key] for key in ("type", "query", "duration", "start", "end", "preset", "params", "effects", "layers", "panels", "template", "avatar", "media_origin", "ai_prompt", "music_insert", "scene_id", "shot_plan", "media_kind", "media_meta", "varagent_clip") if key in chunk}
+        entry = {key: chunk[key] for key in ("type", "query", "duration", "start", "end", "preset", "params", "effects", "layers", "panels", "template", "avatar", "media_origin", "ai_prompt", "music_insert", "scene_id", "shot_plan", "media_kind", "media_meta", "varagent_clip", "energy", "anchor_word") if key in chunk}
         entry.update({"_chunk_id": chunk["id"], "_duration_override": chunk["duration"],
                       "_files": [os.path.join(session["scene_dir"], "downloads", name) if name else None for name in selected],
                       "credits": {name: f"{source_label}: {asset.get('source', 'Google Images')}"

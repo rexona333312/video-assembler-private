@@ -1,12 +1,14 @@
 """Reference-backed planning policy and time-based, overlap-free graphics accounting."""
 import math
+import re
 
 PLANNER_RULES = (
-    'Новый разбор swiss_1019: графика занимает примерно 69.9% времени этого референса, включая фото-карточки и подписи. '
-    'Это ориентир, не требование для каждого текста; целевую долю смотри в editorial_policy.motion_graphics_target. '
+    'Плотность графики — волна по актам и энергии, не квота: ориентир выпуска editorial_policy.motion_graphics_target '
+    '(35–55%), в тихих главах меньше, в напряжённых больше; не меньше трети хронометража остаётся без графики. '
     'Доля фото/видео и доля графики — разные метрики. Обычный pan/zoom, виньетка и переходы не входят в графику. '
+    'У каждой сцены с графикой роль energy: breather (воздух), context (пояснение), emphasis (акцент), impact (удар, редко). '
     'Смысл → видимый материал → приём → события по речи. Перечисление независимых объектов: evidence_board, '
-    'последовательная смена одного объекта: photo_carousel; не смешивай эти задачи. '
+    'последовательная смена одного объекта: photo_carousel (не больше одной серии на выпуск); не смешивай эти задачи. '
     'Сравнимые числовые величины в одной единице: data_comparison; один факт: stat_callout; '
     'человек с пояснением без вырезания фона: portrait_profile; читаемая деталь найденного документа: document_focus. '
     'Пространство, окружение, сеть или маршрут: map_geographic. map_annotations с params.geo '
@@ -14,14 +16,16 @@ PLANNER_RULES = (
     'У map_geographic type:photo, query:название территории, params.geo; фотографию карты искать не нужно. '
     'data_comparison тоже строится из данных items, без поиска фоновой фотографии. '
     'Не выдавай современные контуры за исторические. Не показывай даты/значения раньше соответствующих слов. '
-    'Все *_frame — ЛОКАЛЬНЫЕ кадры при 30 fps, вычисленные по word_timestamps относительно начала chunk. '
+    'Кадры входа анимаций (arrival_frames, *_start, *_frames) не задавай: код считает их от слов, energy и motion_profile. '
+    'Кадрами привязывай к речи только отдельные элементы (items, точки и маршруты карты) — ЛОКАЛЬНО от начала chunk при 30 fps. '
     'У evidence_board params.caption до 60 символов; появление следующей карточки совпадает с началом следующего chunk; '
     'предыдущие карточки остаются видимыми. Сохраняй одну группу на всё перечисление. '
     'Схожий текстовый акцент поверх соседних кадров продолжай одним text_cue через стык. '
-    'Чередуй объясняющую графику с обычным действием/архивом; не назначай одинаковый шаблон трём сценам подряд. '
+    'Один модуль — не чаще раза в 4 сцены; не больше двух оверлеев подряд поверх видео без чистого кадра или полноэкранной смены. '
+    'Текст на экране — 2–5 опорных слов, дата, цифра или имя; не дублируй предложения диктора (правило избыточности). '
     'Никаких случайных декоративных графиков: подписи, числа, единицы и цитаты только из сценария; '
     'focus_rect отмечает действительно видимый фрагмент документа, а не придуманную цитату. '
-    'Параметры новых шаблонов и примеры смотри в documentary_template_contracts. '
+    'Параметры шаблонов и примеры смотри в documentary_template_contracts. '
 )
 
 CONTRACTS = {
@@ -29,7 +33,7 @@ CONTRACTS = {
         'params':{'carousel_group':'unique-list','caption':'подпись именно этой фотографии','archival':False},
         'reference_clips':[3,19,136,180,266]},
     'stat_callout': {'role':'один числовой факт; photo card или video/photo overlay',
-        'params':{'value':'430,000','label':'MEN UNDER ARMS','layout':'card','start_frame':30,'arrival_frames':18},
+        'params':{'value':'430,000','label':'MEN UNDER ARMS','layout':'card'},
         'reference_clips':[8,37,100,117]},
     'data_comparison': {'role':'2–5 сравнимых величин; photo chunk, единая числовая шкала',
         'params':{'title':'MEN UNDER ARMS VS. POPULATION','unit':'people','items':[
@@ -37,10 +41,10 @@ CONTRACTS = {
             {'label':'POPULATION','value':4000000,'display':'4 million','start_frame':70}]},
         'reference_clips':[46,76,83,121,131,153,161]},
     'document_focus': {'role':'общий вид документа → приближение → выделение; photo',
-        'params':{'focus_rect':[.15,.35,.7,.1],'zoom_start_frame':30,'highlight_start_frame':65,
-                  'mark':'highlight','caption':'точная короткая подпись'},'reference_clips':[102,216,240]},
+        'params':{'focus_rect':[.15,.35,.7,.1],'mark':'highlight','caption':'точная короткая подпись'},
+        'reference_clips':[102,216,240]},
     'portrait_profile': {'role':'портрет в рамке + имя + пояснение; photo без вырезания фона',
-        'params':{'name':'Thomas Mann','description':'пояснение из сценария','start_frame':0},'reference_clips':[31,52,75,114]},
+        'params':{'name':'Thomas Mann','description':'пояснение из сценария'},'reference_clips':[31,52,75,114]},
     'map_geographic': {'role':'реальные территории, точки и маршруты; type:photo, без стокового поиска',
         'params':{'geo':{'mode':'terrain','title':'Switzerland','camera':[
             {'frame':0,'center':[8.2,46.8],'zoom':6,'pitch':35,'bearing':-8},
@@ -53,16 +57,22 @@ CONTRACTS = {
 }
 
 
-def graphics_target(value=70):
+DEFAULT_TARGET = 45
+
+
+def graphics_target(value=DEFAULT_TARGET):
     if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or not 0<=value<=100:
         raise ValueError('motion_graphics_target: число 0–100')
     return float(value)
 
 
 def planning_payload(session):
-    return {'editorial_policy':{'motion_graphics_target':graphics_target(session.get('motion_graphics_target',70)),
-            'reference_motion_percent':69.9,'measurement':'duration_union_including_cards_and_overlays',
-            'target_is_guidance':True,'reference':'reference_analysis/swiss_1019_20261019/index.html'},
+    from episode_style import normalize_episode
+    episode=normalize_episode(session.get('episode'))
+    target=graphics_target(session.get('motion_graphics_target',episode['density_target']))
+    return {'editorial_policy':{'motion_graphics_target':target,'density':'wave_by_act_and_energy',
+            'min_air_percent':33,'measurement':'duration_union_including_cards_and_overlays',
+            'target_is_guidance':True,'energies':['breather','context','emphasis','impact']},
             'documentary_template_contracts':CONTRACTS}
 
 
@@ -75,26 +85,44 @@ def _union(windows):
     return result
 
 
-def graphics_summary(chunks,text_cues=(),target=70):
+def graphics_summary(chunks,text_cues=(),target=DEFAULT_TARGET,episode=None):
     total=max((c['end'] for c in chunks),default=0)
-    windows=[];families={};warnings=[];last=None;last_scene=None;run=0
+    windows=[];families={};warnings=[]
     for index,c in enumerate(chunks):
         name=c.get('template');start,end=c['start'],c['end'];p=c.get('params',{})
         if name and not name.startswith('avatar_'):
             if name=='stat_callout' and p.get('layout')=='overlay':start+=p.get('start_frame',0)/30
             elif name=='corner_section':start+=min((r.get('start_frame',0) for r in p.get('lines',[])),default=0)/30
             windows.append([start,end]);families.setdefault(name,[]).append([start,end])
-        scene=c.get('scene_id',index)
-        changed=scene!=last_scene
-        if changed:run=run+1 if name and name==last else 1
-        if changed and run==3 and name not in ('evidence_board',) and not name.startswith('photo_carousel_'):
-            warnings.append(f'Три кадра подряд с {name}: проверь повтор и смысловую непрерывность')
-        last=name;last_scene=scene
     for cue in text_cues or []:
         if 'start' in cue and 'end' in cue:
             windows.append([max(0,cue['start']),min(total,cue['end'])])
+    try:
+        # The plan checker replaced the old "three in a row" hint: cooldown, limits, planes, air, redundancy.
+        from plan_rules import check_plan
+        if all('start' in c and 'end' in c for c in chunks):
+            warnings=[v['message'] for v in check_plan(chunks,text_cues or [],episode)['violations']]
+    except (ValueError,KeyError,TypeError) as exc:
+        warnings=[f'Проверка плана недоступна: {exc}']
     merged=_union(windows);seconds=sum(b-a for a,b in merged)
     return {'total_seconds':total,'graphics_seconds':seconds,'graphics_percent':round(seconds/total*100,2) if total else 0,
             'target_percent':graphics_target(target),'families_seconds':{k:round(sum(b-a for a,b in _union(v)),3) for k,v in families.items()},
             'warnings':warnings,'includes':'карточки, карты, диаграммы, текстовые наложения; без двойного счёта',
             'excludes':'обычный pan/zoom, аватары, виньетка, переходы'}
+
+
+_FRAME_DEFAULT = re.compile(r"(?:params\.)?\b[a-z_]*(?:_frames|_start|_frame)\s*:\s*\d+(?:\s*\([^)]*\))?"
+                            r"(?:\s*/\s*[a-z_]*(?:_frames|_start|_frame)\s*:\s*\d+(?:\s*\([^)]*\))?)*")
+
+
+def strip_frame_defaults(text):
+    """Remove reference frame numbers (arrival_frames:18, count_start:33, …) from planner prose.
+
+    Entrance timing is computed from word timestamps, energy and the motion profile; numbers copied from one reference
+    video made every episode move the same. Ranges and speech-bound keys without numbers stay."""
+    text = _FRAME_DEFAULT.sub("", text)
+    for pattern, repl in ((r"(?:,\s*){2,}", ", "), (r"\{\s*,\s*", "{"), (r",\s*\}", "}"), (r"\(\s*,\s*", "("),
+                          (r",\s*\)", ")"), (r"\s+,", ","), (r",\s*([;.])", r"\1"), (r":\s*,\s*", ": "),
+                          (r"\(\s*\)", ""), (r" {2,}", " "), (r"\s+([;.])", r"\1")):
+        text = re.sub(pattern, repl, text)
+    return text

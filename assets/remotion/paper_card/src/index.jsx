@@ -16,7 +16,7 @@ import {withStage} from './Theme';
 // Themed scenes. Avatars, maps, the photo camera and transition windows are left as they were.
 const Themed = {DocumentaryScene: withStage(DocumentaryScene), ReferenceScene: withStage(ReferenceScene),
   PhotoCarousel: withStage(PhotoCarousel), HistoryTimeline: withStage(HistoryTimeline), PersonIntro: withStage(PersonIntro),
-  PaperCard: withStage(PaperCard), PhotoStill: withStage(PhotoStill), TextScene: withStage(TextScene, {film: false})};
+  PaperCard: withStage(PaperCard), PhotoStill: withStage(PhotoStill), TextScene: withStage(TextScene, {film: false, drift: false})};
 
 const Root = () => (<>
   <Composition id="DocumentaryScene" component={Themed.DocumentaryScene} width={1920} height={1080} fps={30}

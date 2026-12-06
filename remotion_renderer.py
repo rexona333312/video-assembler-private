@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from episode_style import current_episode
+from episode_style import current_episode, current_scene_energy
 
 REMOTION_PROJECT = Path(__file__).resolve().parent / "assets/remotion/paper_card"
 
@@ -27,11 +27,13 @@ def remotion_source_hash():
 
 
 def episode_props(props):
-    """Theme and base seed of the episode being built; explicit props of a scene win."""
+    """Theme, base seed and motion physics of the episode being built, plus the scene's energy; explicit props win."""
     episode = current_episode()
     if not episode:
         return props
-    return {"theme": episode["theme"], "episodeSeed": episode["seed"], **props}
+    energy = current_scene_energy()
+    return {"theme": episode["theme"], "episodeSeed": episode["seed"], "motionProfile": episode["motion_profile"],
+            **({"energy": energy} if energy else {}), **props}
 
 
 def render_remotion(composition, output, frames, width, height, props, media):
