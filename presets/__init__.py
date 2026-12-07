@@ -89,9 +89,14 @@ def number(value, name, minimum, maximum):
     return value
 
 
+# Library files that were re-rendered under a new name; plans saved before keep naming the old file.
+RENAMED_ASSETS = {"overlays/support_channel_de_coolvetica.mov": "overlays/support_channel_de.mov"}
+
+
 def asset_path(identifier, categories=None):
     if not isinstance(identifier, str) or not re.fullmatch(r"[\w ./-]+", identifier):
         raise ValueError("Неверное имя библиотечного файла")
+    identifier = RENAMED_ASSETS.get(identifier, identifier)
     parts = Path(identifier).parts
     if len(parts) < 2 or parts[0] not in (categories or CATEGORIES):
         raise ValueError(f"Неверная категория ассета: {identifier}")

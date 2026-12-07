@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, Easing, Img, Video, interpolate, staticFile} from 'remotion';
-import {fitFont} from './Fonts';
+import {DISPLAY_SCALE, FONT, fitFont, textWidth} from './Fonts';
 import {CurvedGrid} from './NarrativeText';
 import {EASE_OUT, EASE_PEN, MarkerStroke, measureText} from './TextKit';
 import {useTheme, VintageBackdrop} from './Theme';
@@ -26,10 +26,8 @@ export const ObjectPointer = ({picture, isVideo, p, f, groupFrames, archivePhoto
   const x = p.label_point[0]*1920, y = p.label_point[1]*1080;
   const [ax,ay] = p.anchor.map((v,i) => v*(i ? 1080 : 1920));
   const [cx,cy] = p.control_point.map((v,i) => v*(i ? 1080 : 1920));
-  const label = p.label.toLowerCase(), size = fitFont(label, 55, 550);
-  const ctx = document.createElement('canvas').getContext('2d');
-  ctx.font = `${size}px coolvetica`;
-  const width = Math.min(590, Math.max(220, ctx.measureText(label).width+40));
+  const label = p.label.toLowerCase(), size = fitFont(label, 48, 530, 'ui');
+  const width = Math.min(590, Math.max(220, textWidth(label, size, 'ui')+48));
   const direction = ax < x ? -1 : 1;
   const rotation = Math.atan2(ay-cy, ax-cx)*180/Math.PI;
   return <AbsoluteFill>
@@ -42,7 +40,7 @@ export const ObjectPointer = ({picture, isVideo, p, f, groupFrames, archivePhoto
           opacity={phase(f,p.start_frame+p.line_frames-4,4)} />
       </svg>
       <div style={{position:'absolute',left:x-width/2,top:y-42,width,height:84,background:'#111',color:'#fff',
-        borderRadius:6, display:'flex',alignItems:'center',justifyContent:'center',fontSize:size,opacity:appear,
+        borderRadius:6, display:'flex',alignItems:'center',justifyContent:'center',fontFamily:FONT.ui,fontWeight:500,fontSize:size,opacity:appear,
         transform:`translateY(${(1-appear)*14}px)`, boxShadow:'0 3px 14px #0005'}}>{label}</div>
     </AbsoluteFill>
   </AbsoluteFill>;
@@ -63,9 +61,9 @@ export const CornerSection = ({picture, isVideo, p, f, groupFrames, archivePhoto
         transform:`scaleY(${phase(f,p.lines[0]?.start_frame ?? 0,Math.max(10,(p.lines[0]?.reveal_frames ?? 10)+6),EASE_OUT)})`,transformOrigin:'top'}} />
       {p.lines.map((line,i) => {
         const amount = phase(f,line.start_frame,Math.max(10,line.reveal_frames),EASE_OUT);
-        const label = line.text.toLowerCase(), size = fitFont(label,i ? 54 : 72,710);
+        const label = line.text.toLowerCase(), size = i ? fitFont(label,46,710,'ui') : fitFont(label,72*DISPLAY_SCALE,710);
         return <div key={i} style={{overflow:'hidden',padding:'0 0 .14em',marginBottom:'-.14em',whiteSpace:'nowrap'}}>
-          <div style={{color:i ? '#e2ddd2' : '#fff',fontSize:size,lineHeight:1.12,transform:`translateY(${(1-amount)*112}%)`,
+          <div style={{color:i ? '#e2ddd2' : '#fff',...(i ? {fontFamily:FONT.ui,fontWeight:500} : {}),fontSize:size,lineHeight:i ? 1.2 : 1.08,transform:`translateY(${(1-amount)*112}%)`,
             textShadow:'0 3px 4px rgba(0,0,0,.6), 0 8px 26px rgba(0,0,0,.55)'}}>{label}</div>
         </div>;
       })}
@@ -89,11 +87,11 @@ export const DateInterval = ({picture, isVideo, p, f, groupFrames}) => {
       {[350,1570].map((x,i) => {
         const appear = phase(f,[p.from_start,p.to_start][i],p.arrival_frames,EASE_OUT);
         return <div key={x} style={{position:'absolute',left:x-240,top:574+(1-appear)*35,width:480,textAlign:'center',opacity:appear}}>
-          <div style={{display:'inline-block',padding:'4px 26px 8px',background:'#efeae0',color:'#16130f',fontSize:56,transform:`rotate(${i?1.2:-1.2}deg)`,boxShadow:'6px 6px 0 rgba(0,0,0,.45)'}}>{years[i]}</div>
-          <div style={{marginTop:25,color:'white',fontSize:fitFont(labels[i].toLowerCase(),38,460),textShadow:'0 2px 6px rgba(0,0,0,.7)',padding:'7px 10px'}}>{labels[i].toLowerCase()}</div>
+          <div style={{display:'inline-block',padding:'4px 26px 8px',background:'#efeae0',color:'#16130f',fontFamily:FONT.mono,fontWeight:500,fontSize:50,transform:`rotate(${i?1.2:-1.2}deg)`,boxShadow:'6px 6px 0 rgba(0,0,0,.45)'}}>{years[i]}</div>
+          <div style={{marginTop:25,color:'white',fontFamily:FONT.ui,fontWeight:500,fontSize:fitFont(labels[i].toLowerCase(),34,460,'ui'),textShadow:'0 2px 6px rgba(0,0,0,.7)',padding:'7px 10px'}}>{labels[i].toLowerCase()}</div>
         </div>;
       })}
-      <div style={{position:'absolute',left:600,top:486,width:720,textAlign:'center',fontSize:84,color:'white',
+      <div style={{position:'absolute',left:600,top:486,width:720,textAlign:'center',fontSize:Math.round(84*DISPLAY_SCALE),color:'white',
         opacity:phase(f,p.difference_start,p.arrival_frames),textShadow:'0 4px 24px rgba(0,0,0,.7)',
         transform:`translateY(${(1-phase(f,p.difference_start,p.arrival_frames,EASE_OUT))*28}px) scale(${1.12-.12*phase(f,p.difference_start,p.arrival_frames,EASE_OUT)})`}}>
         {p.difference} {p.unit ?? 'years'}
@@ -109,10 +107,10 @@ const Row = ({text, f, start, frames, size, accent, right, index}) => {
   const rise = phase(f, start + 2, Math.max(8, Math.min(16, frames)), EASE_OUT);
   const rule = phase(f, start + 4, Math.max(10, frames), EASE_PEN);
   return <div style={{position: 'relative', display: 'flex', alignItems: 'center', gap: 24, height: '100%'}}>
-    <div style={{width: 58, flexShrink: 0, fontSize: size * .7, color: accent, opacity: mark, fontVariantNumeric: 'tabular-nums',
+    <div style={{width: 58, flexShrink: 0, fontFamily: FONT.mono, fontWeight: 500, fontSize: size * .62, color: accent, opacity: mark, fontVariantNumeric: 'tabular-nums',
       transform: `translateX(${(1 - mark) * (right ? 14 : -14)}px)`}}>{String(index + 1).padStart(2, '0')}</div>
     <div style={{overflow: 'hidden', padding: '0 0 .14em', marginBottom: '-.14em', whiteSpace: 'nowrap'}}>
-      <div style={{fontSize: size, lineHeight: 1.12, transform: `translateY(${(1 - rise) * 112}%)`}}>{text}</div>
+      <div style={{fontFamily: FONT.ui, fontWeight: 500, fontSize: size, lineHeight: 1.16, transform: `translateY(${(1 - rise) * 112}%)`}}>{text}</div>
     </div>
     <div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: 1, background: '#ffffff', opacity: .16,
       transform: `scaleX(${rule})`, transformOrigin: right ? 'right center' : 'left center'}} />
@@ -156,10 +154,10 @@ export const BulletPanel = ({picture, isVideo, p, f, groupFrames}) => {
       borderRadius:4,boxShadow:'0 4px 10px #0007, 0 24px 60px #0008',padding:'54px 50px',color:'#fff'}}>
       <div style={{position:'absolute',top:0,bottom:0,[right ? 'left' : 'right']:0,width:8,background:accent,
         transform:`scaleY(${phase(f,p.panel_start+4,p.arrival_frames,EASE_OUT)})`,transformOrigin:'top'}} />
-      <div style={{height:116}}><PanelTitle text={title} f={f} start={p.panel_start+5} size={fitFont(title,58,650)} accent={accent} /></div>
+      <div style={{height:116}}><PanelTitle text={title} f={f} start={p.panel_start+5} size={fitFont(title,58*DISPLAY_SCALE,650)} accent={accent} /></div>
       {p.items.map((row,i) => <div key={i} style={{height:gap}}>
         <Row text={row.text.toLowerCase()} f={f} start={row.start_frame} frames={row.reveal_frames} index={i} right={false}
-          size={fitFont(row.text.toLowerCase(),size,560)} accent={accent} />
+          size={fitFont(row.text.toLowerCase(),size*.9,560,'ui')} accent={accent} />
       </div>)}
     </div>
   </AbsoluteFill>;
@@ -183,11 +181,11 @@ const Sidebar = ({picture,isVideo,p,f,groupFrames}) => {
     </div>
     <div style={{position:'absolute',left:right?1218:55,top:190,width:630,color:'white'}}>
       <div style={{height:174,paddingRight:15}}>
-        <PanelTitle text={title} f={f} start={p.title_start} size={fitFont(title,72,600)} accent={theme.accent} />
+        <PanelTitle text={title} f={f} start={p.title_start} size={fitFont(title,72*DISPLAY_SCALE,600)} accent={theme.accent} />
       </div>
       {p.items.map((row,i)=>{
         const text=row.text.toLowerCase();
-        const size=fitFont(text,count>4?36:count>3?44:54,520);
+        const size=fitFont(text,(count>4?36:count>3?44:54)*.9,520,'ui');
         return <div key={i} style={{height:rowHeight,marginBottom:24}}>
           <Row text={text} f={f} start={row.start_frame} frames={row.reveal_frames} index={i} right={false} size={size} accent={theme.accent} />
         </div>;
@@ -202,7 +200,7 @@ export const EchoStatement = ({p, f, groupFrames}) => {
   const scale=p.camera_scale_start+(p.camera_scale_end-p.camera_scale_start)*camera;
   const echo=p.echo.toLowerCase(), words=p.text.toLowerCase().split(/\s+/), split=Math.ceil(words.length*.65);
   const lines=[words.slice(0,split).join(' '),words.slice(split).join(' ')].filter(Boolean);
-  const size=Math.min(...lines.map(line => fitFont(line,122,1670)));
+  const size=Math.min(...lines.map(line => fitFont(line,122*DISPLAY_SCALE,1670)));
   return <AbsoluteFill style={{background:'#151212'}}>
     <AbsoluteFill style={{transform:`scale(${scale})`,filter:`blur(${(1-arrival)*13}px)`}}>
       <VintageBackdrop />

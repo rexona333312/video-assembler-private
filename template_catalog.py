@@ -101,6 +101,41 @@ def catalogue(media_root):
     ]
 
 
+def typography(media_root):
+    """The type check of the channel fonts: display / ui / mono with every Spanish sign (á é í ó ú ñ ü ¿ ¡)."""
+    m = Path(media_root)
+    real = sorted(str(p) for p in (m / "generated").glob("*.jp*g"))
+    clips = sorted(str(p) for p in (m / "vid_img").glob("*.mp4"))
+    photo = lambda i: real[i % len(real)]
+    E = lambda **kw: kw
+    route = {"mode": "terrain", "title": "Coatlinchan → Ciudad de México", "date": "1964",
+             "markers": [{"position": [-98.873, 19.448], "label": "Coatlinchan", "start_frame": 10},
+                         {"position": [-98.99, 19.51], "label": "Texcoco", "start_frame": 14}],
+             "routes": [{"points": [[-98.873, 19.448], [-99.04, 19.43], [-99.186, 19.426]],
+                         "label": "Museo Nacional de Antropología", "start_frame": 20, "draw_frames": 40}],
+             "camera_preset": "tactical_topdown"}
+    return [
+        ("type_chapter_heading", "display · chapter_heading «Tláloc — 1964»", "scene",
+         E(template="chapter_heading", file=clips[5], kind="video", params={"text": "Tláloc — 1964"}, theme="neutral")),
+        ("type_photo_dissection", "ui · photo_dissection «Tláloc — 1964» + mono credit", "scene",
+         E(template="photo_dissection", file=photo(3), theme="neutral",
+           params={"focus_box": [.35, .3, .3, .4], "tag": "Tláloc — 1964", "mark": "frame"},
+           credit="Museo Nacional de Antropología", at=.85)),
+        ("type_split_compare", "ui · split_compare «¿Quién es?»", "split",
+         E(files=[photo(6), photo(1)], kinds=["real_photo"] * 2, labels=["¿Quién es?", "Chalchiuhtlicue"],
+           params={"layout": "50/50", "mode": "pair"}, theme="horror")),
+        ("type_map", "ui + mono · map labels, 1964", "map", E(geo=route, theme="paleo")),
+        ("type_question_panel", "display · question_panel_bottom «¿Quién es?»", "text",
+         E(template="question_panel_bottom", file=clips[20], text="¿Quién es?", theme="celebrity")),
+        ("type_lower_third", "display + ui · lower_third «¡nadie lo esperaba!»", "scene",
+         E(template="lower_third_contrast", file=clips[12], kind="video", theme="neutral", at=.92,
+           params={"heading": "¡nadie lo esperaba!", "segments": [
+               {"text": "Tláloc — 1964", "start_frame": 20, "reveal_frames": 10},
+               {"text": "el único pequeño pueblo", "start_frame": 34, "reveal_frames": 10, "highlight": True},
+               {"text": "su antigüedad", "start_frame": 48, "reveal_frames": 10}]})),
+    ]
+
+
 def _render_entry(name, kind, spec, out, width, height, scratch):
     import ffmpeg_builder as builder
     import text_overlays
@@ -166,6 +201,8 @@ def _render_entry(name, kind, spec, out, width, height, scratch):
                          "params": dict(spec.get("params", {}))}
                 if file is None:
                     file = graphic_placeholder(scene, scratch)
+                if spec.get("credit"):
+                    scene["credits"] = {Path(file).name: spec["credit"]}
                 archive = None
                 if spec.get("archive"):
                     archive = {"background": str(builder.asset_path(theme_asset(episode, "archive_paper"), {"paper"})),
@@ -182,10 +219,11 @@ def _render_entry(name, kind, spec, out, width, height, scratch):
     return png
 
 
-def contact_sheets(entries, out, per_sheet=12, columns=3, thumb=(640, 360)):
+def contact_sheets(entries, out, per_sheet=12, columns=3, thumb=(640, 360), prefix="template_catalog"):
     """Labelled grids of the key frames; returns the sheet paths."""
     try:
-        font = ImageFont.truetype(str(ROOT / "assets/remotion/paper_card/public/fonts/coolvetica-rg.ttf"), 26)
+        font = ImageFont.truetype(str(ROOT / "assets/remotion/paper_card/node_modules/@fontsource/ibm-plex-sans/files/"
+                                      "ibm-plex-sans-latin-500-normal.woff"), 24)
     except OSError:
         font = ImageFont.load_default()
     sheets = []
@@ -201,7 +239,7 @@ def contact_sheets(entries, out, per_sheet=12, columns=3, thumb=(640, 360)):
             image = Image.open(path).convert("RGB").resize(thumb, Image.LANCZOS)
             sheet.paste(image, (x, y + caption))
             draw.text((x + 4, y + 8), f"{number + i + 1:02d}  {label}", fill="#f2ead8", font=font)
-        path = Path(out) / f"template_catalog_{len(sheets) + 1}.png"
+        path = Path(out) / f"{prefix}_{len(sheets) + 1}.png"
         sheet.save(path)
         sheets.append(path)
     return sheets
@@ -213,12 +251,14 @@ def main():
     parser.add_argument("--out", default=str(ROOT / "output/template_catalog"))
     parser.add_argument("--preview", action="store_true", help="кадры 960×540 вместо 1920×1080")
     parser.add_argument("--only", nargs="*", help="только эти записи каталога")
+    parser.add_argument("--typography", action="store_true",
+                        help="лист проверки шрифтов канала (6 кадров с испанской диакритикой) вместо каталога")
     args = parser.parse_args()
     width, height = (960, 540) if args.preview else (1920, 1080)
     out = Path(args.out)
     (out / "frames").mkdir(parents=True, exist_ok=True)
     rendered, failures = [], {}
-    for name, label, kind, spec in catalogue(args.media):
+    for name, label, kind, spec in (typography if args.typography else catalogue)(args.media):
         frame = out / "frames" / f"{name}.png"
         if args.only and name not in args.only:
             if frame.is_file():  # a partial re-render keeps the other frames on the sheets
@@ -231,9 +271,11 @@ def main():
             except Exception as exc:  # one broken template must not hide the rest of the catalogue
                 failures[name] = str(exc)[-600:]
                 print(f"   ошибка: {failures[name]}", flush=True)
-    for old in out.glob("template_catalog_*.png"):
+    prefix = "typography" if args.typography else "template_catalog"
+    for old in out.glob(f"{prefix}_*.png"):
         old.unlink()
-    sheets = contact_sheets(rendered, out)
+    sheets = (contact_sheets(rendered, out, per_sheet=6, columns=2, thumb=(width, height), prefix=prefix)
+              if args.typography else contact_sheets(rendered, out))
     (out / "catalog.json").write_text(json.dumps({"frames": [[l, str(p)] for l, p in rendered],
                                                   "sheets": [str(s) for s in sheets], "failures": failures},
                                                  ensure_ascii=False, indent=2), encoding="utf-8")

@@ -90,7 +90,7 @@
     }
   },
   "graphics": {
-    "chapter_card": "Parameterize number, heading, optional subtitle, theme and duration; use the current script and Coolvetica. Position over the chapter introduction span, not automatically only on the isolated number word.",
+    "chapter_card": "Parameterize number, heading, optional subtitle, theme and duration; use the current script and the channel type system (Barlow Condensed / IBM Plex Sans / IBM Plex Mono). Position over the chapter introduction span, not automatically only on the isolated number word.",
     "number_card": "Parameterize exact value/range, unit and short caption; preserve factual qualifiers from the script. Numbers in reference scenes 334/360 are examples, not hardcoded defaults or verified service advice.",
     "density": "Select graphics by explanatory need, not a mandatory 30–34% quota inherited from faceless mode.",
     "timing": "Entrance, readable hold and exit fit the semantic scene duration; six reference samples establish phase order but not exact easing or frame-level onset."

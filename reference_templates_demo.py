@@ -103,7 +103,7 @@ def main():
         item['template_sound'] = 'Local library SFX at original gain × 0.30; no generated narration'
         rows.append(f'''<section data-template="{template}"><h2>{clip}{'–67' if clip==66 else ''} · {template.replace('_',' ')}</h2>
 <p>{html.escape(item['transcript'])}</p><div class="pair"><figure><figcaption>Референс</figcaption><video preload="metadata" src="{ref.name}?range=1" playsinline></video></figure>
-<figure><figcaption>Наш шаблон · Coolvetica</figcaption><video preload="metadata" src="{own.name}?range=1" playsinline></video></figure></div>
+<figure><figcaption>Наш шаблон · Barlow Condensed / IBM Plex</figcaption><video preload="metadata" src="{own.name}?range=1" playsinline></video></figure></div>
 <div class="controls"><button class="play">▶ Вместе</button><button class="reset">Сначала</button>
 <button class="step">+1 кадр</button><input type="range" min="0" max="{item['duration']:.6f}" step="0.033333" value="0">
 <output>0.00 с</output><select aria-label="Звук"><option value="ours">Звук шаблона</option><option value="ref">Звук референса</option><option value="mute">Без звука</option></select></div></section>''')
@@ -116,7 +116,7 @@ def main():
 <style>*{box-sizing:border-box}body{margin:0;background:#111;color:#eee;font:16px system-ui;padding:28px}main{max-width:1500px;margin:auto}h1{font-size:32px}h2{font-size:23px}p{color:#aaa;line-height:1.5}section{padding:24px 0;border-top:1px solid #444}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}figure{margin:0}figcaption{margin:0 0 10px;color:#ddd}video{width:100%;background:#000}button,select{background:#292929;border:1px solid #555;color:white;padding:10px;border-radius:5px}.controls{display:flex;gap:12px;align-items:center;margin-top:12px}input{flex:1}output{width:80px}@media(max-width:800px){.pair{grid-template-columns:1fr}.controls{flex-wrap:wrap}}</style>
 <main><h1>Пять приёмов, начиная с клипа 31</h1><p>Слева — исходный фрагмент, справа — работающий шаблон. Общая шкала позволяет сравнить начало, середину и завершение движения.
 Звук референса содержит диктора и эффекты. В шаблонах — выбранные звуки нашей библиотеки на 30%; точное совпадение с исходными SFX не установлено. Примеры без новой озвучки.</p>
-<p>Карта справа — условная схема. Текст адаптирован к белому Coolvetica строчными. Световой переход перед парой карточек в референсе — отдельный эффект, в шаблон пары не включён.</p>
+<p>Карта справа — условная схема. Текст адаптирован к белому Barlow Condensed строчными. Световой переход перед парой карточек в референсе — отдельный эффект, в шаблон пары не включён.</p>
 ''' + '\n'.join(rows) + '''</main><script>
 const sections=[...document.querySelectorAll('section')];
 for(const s of sections){const [a,b]=s.querySelectorAll('video'),slider=s.querySelector('input'),label=s.querySelector('output'),sound=s.querySelector('select'),play=s.querySelector('.play');

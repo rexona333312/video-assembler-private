@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, OffthreadVideo, interpolate, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
-import {useCoolvetica} from './Fonts';
+import {DISPLAY_SCALE, FONT, useChannelFonts} from './Fonts';
 import {pick, seedOf, useTheme, vary} from './Theme';
 import {EASE_OUT, QUIET_STYLES, clamp, clamp01, fitLines} from './TextKit';
 
@@ -16,7 +16,7 @@ import {EASE_OUT, QUIET_STYLES, clamp, clamp01, fitLines} from './TextKit';
 export const FRACTURE_TEXT = ['fracture_words'];
 
 export const FractureText = ({cue, source}) => {
-  useCoolvetica();
+  useChannelFonts();
   const theme = useTheme();
   const frame = useCurrentFrame();
   const {width, height, fps} = useVideoConfig();
@@ -43,7 +43,7 @@ export const FractureText = ({cue, source}) => {
 
   // ----- words -----
   const text = cue.text.toLowerCase();
-  const {fontSize, lines} = fitLines(text, (p.font_size ?? 104) * k, width * 0.76, 4);
+  const {fontSize, lines} = fitLines(text, (p.font_size ?? 104) * DISPLAY_SCALE * k, width * 0.76, 4);
   const count = text.split(/\s+/).length;
   const spoken = (cue.speech_words ?? []).length === count ? cue.speech_words : null;
   const step = p.word_step ?? Math.min(6 * tempo, Math.max(2, (frames - 40 * tempo) / count));
@@ -63,7 +63,7 @@ export const FractureText = ({cue, source}) => {
       </AbsoluteFill>
     </AbsoluteFill>)}
     <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', opacity: 1 - exit}}>
-      <div style={{fontFamily: 'coolvetica', fontSize, lineHeight: 1.16, color: '#fff', textAlign: 'center', letterSpacing: '0.004em',
+      <div style={{fontFamily: FONT.display, fontWeight: 700, fontSize, lineHeight: 1.12, color: '#fff', textAlign: 'center', letterSpacing: '0.012em',
         textShadow: '0 3px 5px rgba(0,0,0,.6), 0 12px 40px rgba(0,0,0,.55)', transform: `scale(${1 + 0.03 * life})`}}>
         {lines.map((line, row) => <div key={row} style={{whiteSpace: 'nowrap'}}>
           {line.split(/\s+/).map((word, column) => {

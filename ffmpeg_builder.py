@@ -628,7 +628,7 @@ def _plan_check(chunks, text_cues, episode, window_start=0.0):
     except (ValueError, KeyError, TypeError) as exc:
         return {"error": str(exc)}
     return {key: report[key] for key in ("ok", "violations", "warnings", "air_percent", "graphics_percent",
-                                         "motion_graphics_percent", "clean_photo_percent", "clean_footage_percent",
+                                         "motion_graphics_percent", "clean_photo_percent", "clean_footage_percent", "min_air_percent", "protected",
                                          "density_target", "hook", "planes", "energies")}
 
 

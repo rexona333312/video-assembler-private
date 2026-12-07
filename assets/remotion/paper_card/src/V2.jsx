@@ -12,7 +12,7 @@ import {transitionWipe} from './remotion/primitives/transition-wipe';
 import {transitionDirectionalWipe} from './remotion/primitives/directional-wipe';
 import {EDITORIAL_TEXT, EditorialText} from './EditorialText';
 import {NARRATIVE_TEXT, NarrativeText} from './NarrativeText';
-import {useCoolvetica} from './Fonts';
+import {useChannelFonts} from './Fonts';
 import {TITLE_TEXT, TitleCard} from './TitleCard';
 import {FRACTURE_TEXT, FractureText} from './FractureText';
 
@@ -30,7 +30,7 @@ const TextCue = ({cue, source}) => {
 };
 
 export const TextScene = ({source, cues}) => {
-  useCoolvetica();
+  useChannelFonts();
   return <AbsoluteFill>
     <Video src={staticFile(source)} muted style={{width: '100%', height: '100%'}} />
     {cues.map(cue => <Sequence key={cue.id} from={cue.local_start_frame} durationInFrames={cue.duration_frames}>

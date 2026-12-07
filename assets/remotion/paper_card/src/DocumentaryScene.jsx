@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, Img, Video, staticFile, useCurrentFrame, useVideoConfig, interpolate, Easing} from 'remotion';
-import {useCoolvetica,fitFont} from './Fonts';
+import {DISPLAY_SCALE,FONT,fitFont,useChannelFonts} from './Fonts';
 import {Exit, pick, useSeed, useTheme, VintageBackdrop} from './Theme';
 import {EASE_OUT, EASE_PEN, LabelBar, MarkerStroke, RisingLines, fitLines, measureText} from './TextKit';
 
@@ -10,7 +10,7 @@ const ink='#eee9df';
 const tag={background:'#e8e2d6',color:'#17191b',padding:'12px 22px',display:'inline-block'};
 
 export const DocumentaryScene=({variant,picture,isVideo,pictureWidth,pictureHeight,motionParams:p})=>{
-  useCoolvetica();
+  useChannelFonts();
   const red=useTheme().accent, seed=useSeed();
   const f=useCurrentFrame(), {width,height,durationInFrames}=useVideoConfig();
   const a=progress(f,p.start_frame,p.arrival_frames);
@@ -34,13 +34,13 @@ export const DocumentaryScene=({variant,picture,isVideo,pictureWidth,pictureHeig
     const count=progress(f,p.start_frame+2,p.arrival_frames*2.6);
     const shown=style==='count'?String(Math.round(Number(value)*count)).padStart(value.length,' '):value;
     const typed=style==='typewriter';
-    const size=Math.min(typed?250:290,(typed?1250:1500)/value.length);
+    const size=typed?Math.min(230,1250/(value.length*.62)):Math.min(290*DISPLAY_SCALE,1500/(value.length*.5));
     content=<>
       {overlay?<AbsoluteFill>{media}</AbsoluteFill>:<div style={{position:'absolute',left:side==='left'?970:130,top:210,width:820,height:640,border:'15px solid #f3eee5',transform:`translateY(${50*(1-mediaArrival)}px) rotate(${(side==='left'?2:-2)*(1+2*(1-mediaArrival))}deg) scale(${.94+.06*mediaArrival})`,opacity:Math.min(1,mediaArrival*2.5),boxShadow:CARD_SHADOW}}>{media}</div>}
       {overlay&&<AbsoluteFill style={{background:'linear-gradient(transparent 30%,#080b0fd9)'}}/>}
       <div style={{position:'absolute',left:overlay?160:side==='left'?130:1060,top:overlay?600:330,width:overlay?1580:760,transform:`translateX(${offset}px)`}}>
         <div style={{fontSize:size,color:ink,lineHeight:1.08,fontVariantNumeric:'tabular-nums',overflow:'hidden',whiteSpace:'pre',textShadow:'0 6px 30px #000a',
-          fontFamily:typed?'"special elite"':undefined,filter:`blur(${Math.min(14,Math.abs(1-fly+back)*26).toFixed(1)}px)`}}>
+          fontFamily:typed?FONT.mono:FONT.display,fontWeight:typed?500:700,filter:`blur(${Math.min(14,Math.abs(1-fly+back)*26).toFixed(1)}px)`}}>
           {Array.from(shown).map((char,i)=>{
             // Typewriter: every digit is struck on its own frame. Rise: digits come up from the line.
             const struck=p.start_frame+p.arrival_frames*.9+i*3, age=Math.min(1,Math.max(0,(f-struck)/3));
@@ -50,7 +50,7 @@ export const DocumentaryScene=({variant,picture,isVideo,pictureWidth,pictureHeig
           })}
         </div>
         <div style={{height:7,width:150*progress(f,p.start_frame+6,p.arrival_frames),background:red,margin:'18px 0 24px'}}/>
-        <div style={{fontSize:46,lineHeight:1.25,color:'#ddd5c9',maxWidth:overlay?1400:700,opacity:progress(f,p.start_frame+8,p.arrival_frames),
+        <div style={{fontWeight:400,fontSize:42,lineHeight:1.3,color:'#ddd5c9',maxWidth:overlay?1400:700,opacity:progress(f,p.start_frame+8,p.arrival_frames),
           transform:`translateY(${22*(1-progress(f,p.start_frame+8,p.arrival_frames))}px)`}}>{p.label}</div>
       </div>
     </>;
@@ -58,11 +58,11 @@ export const DocumentaryScene=({variant,picture,isVideo,pictureWidth,pictureHeig
     content=<>
       <div style={{position:'absolute',left:150,top:150,width:690,height:760,padding:18,background:'#f3eee5',boxSizing:'border-box',transform:`translateY(${60*(1-a)}px) rotate(${-2-4*(1-a)}deg)`,opacity:Math.min(1,a*2.5),boxShadow:CARD_SHADOW}}>{media}</div>
       <div style={{position:'absolute',left:1000,top:330,width:750}}>
-        <div style={{fontSize:Math.max(40,Math.min(72,1300/p.name.length)),transform:'rotate(-1.2deg)',transformOrigin:'left center'}}>
+        <div style={{fontFamily:FONT.display,fontWeight:700,letterSpacing:'0.012em',fontSize:fitFont(p.name,72*DISPLAY_SCALE,690),transform:'rotate(-1.2deg)',transformOrigin:'left center'}}>
           <LabelBar frame={f} start={p.start_frame+3} background="#e8e2d6" color="#17191b">{p.name}</LabelBar>
         </div>
-        <div style={{marginTop:46,fontSize:44,lineHeight:1.4,color:ink}}>
-          <RisingLines lines={fitLines(p.description,44,750,9).lines} frame={f} start={p.start_frame+10}/>
+        <div style={{marginTop:46,fontWeight:400,fontSize:40,lineHeight:1.4,color:ink}}>
+          <RisingLines lines={fitLines(p.description,40,750,9,'ui').lines} frame={f} start={p.start_frame+10}/>
         </div>
       </div>
     </>;
@@ -70,15 +70,15 @@ export const DocumentaryScene=({variant,picture,isVideo,pictureWidth,pictureHeig
     const max=Math.max(...p.items.map(r=>r.value));
     content=<>
       <AbsoluteFill style={{backgroundImage:'linear-gradient(#b6c3c512 1px,transparent 1px),linear-gradient(90deg,#b6c3c512 1px,transparent 1px)',backgroundSize:'68px 68px'}}/>
-      <div style={{position:'absolute',left:150,top:95,right:150,fontSize:fitFont(p.title,55,1300),color:ink,opacity:a}}>{p.title}<span style={{float:'right',fontSize:28,opacity:.6}}>{p.unit}</span></div>
+      <div style={{position:'absolute',left:150,top:95,right:150,fontFamily:FONT.display,fontWeight:700,letterSpacing:'0.012em',fontSize:fitFont(p.title,55*DISPLAY_SCALE,1300),color:ink,opacity:a}}>{p.title}<span style={{float:'right',fontFamily:FONT.mono,fontWeight:400,fontSize:26,opacity:.6}}>{p.unit}</span></div>
       {p.items.map((r,i)=>{
         const b=progress(f,r.start_frame,p.arrival_frames), y=280+i*(640/p.items.length);
         return <div key={i} style={{position:'absolute',left:150,right:150,top:y,opacity:Math.min(1,b*3)}}>
           <div style={{position:'absolute',left:0,top:74,width:1240,height:2,background:'#ffffff14'}}/>
-          <div style={{fontSize:34,color:'#dad3c8',marginBottom:14}}>{r.label}</div>
+          <div style={{fontSize:32,color:'#dad3c8',marginBottom:14}}>{r.label}</div>
           <div style={{display:'flex',alignItems:'center',gap:30}}>
             <div style={{height:52,width:Math.max(2,r.value/max*1240*b),background:i%2?'#de945e':red,boxShadow:'6px 6px 0 #0006, inset 0 -5px 0 #0002'}}/>
-            <div style={{fontSize:fitFont(r.display,39,320),color:ink,whiteSpace:'nowrap'}}>{r.display}</div>
+            <div style={{fontFamily:FONT.display,fontWeight:700,fontSize:fitFont(r.display,39*DISPLAY_SCALE,320),color:ink,whiteSpace:'nowrap'}}>{r.display}</div>
           </div>
         </div>;
       })}
@@ -101,10 +101,10 @@ export const DocumentaryScene=({variant,picture,isVideo,pictureWidth,pictureHeig
           </svg>
         </div>
       </AbsoluteFill>
-      {p.caption&&<div style={{position:'absolute',left:150,right:150,bottom:55,textAlign:'center',fontSize:38,transform:'rotate(-1deg)'}}><LabelBar frame={f} start={p.highlight_start_frame} background="#e8e2d6" color="#17191b">{p.caption}</LabelBar></div>}
+      {p.caption&&<div style={{position:'absolute',left:150,right:150,bottom:55,textAlign:'center',fontSize:36,transform:'rotate(-1deg)'}}><LabelBar frame={f} start={p.highlight_start_frame} background="#e8e2d6" color="#17191b">{p.caption}</LabelBar></div>}
     </>;
   }
-  return <AbsoluteFill style={{background:'#171b1d',overflow:'hidden',fontFamily:'coolvetica',color:ink}}>
+  return <AbsoluteFill style={{background:'#171b1d',overflow:'hidden',fontFamily:FONT.ui,fontWeight:500,color:ink}}>
     <VintageBackdrop />
     <Exit to="down">{content}</Exit>
   </AbsoluteFill>;

@@ -30,7 +30,7 @@
 |---|---|
 | `Theme.jsx` | Темы, зерно и дрожание кадра, уход из сцены, «семя» сцены для вариаций |
 | `TextKit.jsx` | Общие кирпичики текста: маркер, плашка, поднимающиеся слова и строки, перенос строк |
-| `Fonts.jsx` | Загрузка шрифтов (`coolvetica`, `special elite`, `libre baskerville` курсив) |
+| `Fonts.jsx` | Шрифтовые роли канала: `display` Barlow Condensed, `ui` IBM Plex Sans, `mono` IBM Plex Mono (npm `@fontsource`, с испанской диакритикой); `useChannelFonts`, `fitFont`, `textWidth` |
 | `PaperCard.jsx` | Карточка с фото или видео, режим с подписью |
 | `EditorialText.jsx` | `marker_highlight`, `question_panel_top`, `question_panel_bottom` |
 | `NarrativeText.jsx` | `impact_typewriter`, `speech_words_grid`, `speech_words_overlay`, `selective_marker` |

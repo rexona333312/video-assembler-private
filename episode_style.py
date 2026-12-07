@@ -30,6 +30,8 @@ DEFAULT_THEME = "neutral"
 
 # The first 45–60 seconds of an episode.
 HOOK_SECONDS = 55
+# Styleguide v14: the first 25 seconds are the thumbnail coming alive (cold open); no inserts, cards or heavy text there.
+COLD_OPEN_SECONDS = 25
 HOOK_STYLES = {
     "cold_clean_cinema": {"description": "Холодный чистый кинематограф: почти без графики, видео и голос держат зрителя; "
                                          "не больше одной короткой текстовой вставки, первая графика — опорное слово",
@@ -39,8 +41,8 @@ HOOK_STYLES = {
                      "modules": ["document_focus", "photo_dissection", "portrait_profile", "detail_callouts", "marker",
                                  "paper_card"],
                      "graphics_max": .55},
-    "stat_impact": {"description": "Удар цифрой: в первые 10–15 секунд — одно число или дата крупно, затем видео; "
-                                   "цифры только из речи",
+    "stat_impact": {"description": "Удар цифрой: сразу после холодного открытия (после 0:25) — одно число или дата "
+                                   "крупно, затем видео; цифры только из речи",
                     "modules": ["stat_callout", "date_countback", "data_comparison", "impact_typewriter"],
                     "graphics_max": .5},
     "contrast_cut": {"description": "Контраст на жёстких склейках: тогда/сейчас, версия/версия, вопрос; короткие "
@@ -134,7 +136,13 @@ TEMPLATE_MODULE = {template: name for name, module in MODULES.items() for templa
 # Modules an episode may switch off completely, so whole episodes feel different.
 BANNABLE = ("photo_carousel", "paper_card", "evidence_board", "speech_words", "fracture_words", "photo_entrance")
 POOL_SIZE = (7, 10)
-DENSITY_RANGE = (35, 55)
+# VarAgent already cuts a dynamic, multi-shot picture: the documentary target is 18–28 % active motion graphics.
+DOC_DENSITY_RANGE = (18, 28)
+DENSITY_BANDS = {"cold_clean_cinema": (18, 21), "dossier_zoom": (22, 28), "stat_impact": (20, 26),
+                 "contrast_cut": (20, 26)}
+# Passports written before the documentary calibration (35–55 %) stay valid and keep their own target.
+LEGACY_DENSITY_MIN = 35
+DENSITY_RANGE = (10, 55)
 
 # Old projects have no hook style: no opening rule is imposed on them.
 DEFAULT_EPISODE = {"theme": DEFAULT_THEME, "seed": 0, "hook_style": None,
@@ -361,8 +369,7 @@ def next_passport(history=None, seed=0, project="", overrides=None):
         rest = [m for m in _seeded_order(seed, "pool-rest", open_modules) if m not in allowed]
         rest = [m for m in rest if m not in tired] + [m for m in rest if m in tired]
         allowed += rest[:max(0, size - len(allowed))]
-    low, high = {"cold_clean_cinema": (35, 42), "dossier_zoom": (42, 52), "stat_impact": (44, 55),
-                 "contrast_cut": (40, 50)}[hook]
+    low, high = DENSITY_BANDS[hook]
     density = overrides.get("density_target", low + round(_unit(seed, "density") * (high - low)))
     return normalize_episode({"theme": theme, "seed": overrides.get("seed", seed), "hook_style": hook,
                               "motion_profile": profile, "density_target": density,

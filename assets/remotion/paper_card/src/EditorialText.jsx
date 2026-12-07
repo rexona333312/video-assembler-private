@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig} from 'remotion';
-import {useCoolvetica} from './Fonts';
+import {DISPLAY_SCALE, FONT, useChannelFonts} from './Fonts';
 import {pick, seedOf, useTheme} from './Theme';
 import {EASE_OUT, Marked, MarkerStroke, QUIET_STYLES, clamp, fitLines, measureText, strokeProgress} from './TextKit';
 
@@ -10,7 +10,7 @@ export const EDITORIAL_TEXT = ['marker_highlight', 'question_panel_bottom', 'que
 const LIGHT_TEXT = {color: '#ffffff', textShadow: '0 2px 4px rgba(0,0,0,.75), 0 4px 22px rgba(0,0,0,.55)'};
 
 export const EditorialText = ({cue}) => {
-  useCoolvetica();
+  useChannelFonts();
   const theme = useTheme();
   const frame = useCurrentFrame();
   const {width, height, fps} = useVideoConfig();
@@ -18,7 +18,7 @@ export const EditorialText = ({cue}) => {
   const frames = cue.duration_frames;
   const marker = cue.template === 'marker_highlight';
   const text = cue.text.toLowerCase();
-  const {fontSize, lines} = fitLines(text, (cue.params.font_size ?? 84) * k, width * (marker ? 0.8 : 0.74));
+  const {fontSize, lines} = fitLines(text, (cue.params.font_size ?? 84) * DISPLAY_SCALE * k, width * (marker ? 0.8 : 0.74));
   const exit = interpolate(frame, [frames - 10 * tempo, frames - 1], [0, 1], clamp);
 
   if (marker) {
@@ -31,8 +31,8 @@ export const EditorialText = ({cue}) => {
     const variant = cue.params.marker_style ?? pick(seed, QUIET_STYLES);
     const bracket = variant === 'bracket';
     // The whole phrase is the key phrase here, so `dim` pushes the picture back instead of other words.
-    return <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontFamily: 'coolvetica',
-      fontSize, letterSpacing: '0.01em', opacity: appear * (1 - exit), transform: `translateY(${(1 - appear) * 14 * k}px)`}}>
+    return <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center', fontFamily: FONT.display,
+      fontWeight: 600, fontSize, letterSpacing: '0.012em', opacity: appear * (1 - exit), transform: `translateY(${(1 - appear) * 14 * k}px)`}}>
       {variant === 'dim' && <AbsoluteFill style={{opacity: progress,
         background: 'radial-gradient(ellipse at center, rgba(0,0,0,.42) 0%, rgba(0,0,0,.62) 60%, rgba(0,0,0,.82) 100%)'}} />}
       <div style={{position: 'relative', display: 'flex', flexDirection: 'column', alignItems: bracket ? 'flex-start' : 'center'}}>
@@ -59,8 +59,8 @@ export const EditorialText = ({cue}) => {
   return <AbsoluteFill style={{alignItems: 'center', justifyContent: 'center'}}>
     <AbsoluteFill style={{opacity: dim * (1 - exit),
       background: 'radial-gradient(ellipse at center, rgba(0,0,0,.10) 15%, rgba(0,0,0,.42) 58%, rgba(0,0,0,.84) 100%)'}} />
-    <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', fontFamily: 'coolvetica', fontSize,
-      letterSpacing: '0.012em', lineHeight: 1.1, color: theme.accentInk,
+    <div style={{display: 'flex', flexDirection: 'column', alignItems: 'center', fontFamily: FONT.display, fontWeight: 700, fontSize,
+      letterSpacing: '0.014em', lineHeight: 1.1, color: theme.accentInk,
       transform: `translateY(${direction * travel * 64 * k}px) rotate(-1.2deg)`}}>
       {lines.map((line, i) => {
         const delay = order(i) * 3 * tempo;

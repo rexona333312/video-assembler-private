@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, Easing} from 'remotion';
-import {fitFont} from './Fonts';
+import {DISPLAY_SCALE, FONT, fitFont, textWidth} from './Fonts';
 import {phase, Media, Shade} from './NextReferenceScene';
 import {EASE_OUT, EASE_PEN, MarkerStroke, PRINT_SHADOW, RisingWords, measureText} from './TextKit';
 import {useTheme, VintageBackdrop} from './Theme';
@@ -13,7 +13,7 @@ const TextHighlightSplit = ({picture,isVideo,p,f}) => {
   const split=phase(f,p.split_start,p.split_frames,Easing.bezier(.65,0,.35,1));
   const words=p.text.toLowerCase().split(/\s+/), middle=Math.ceil(words.length/2);
   const lines=[words.slice(0,middle).join(' '),words.slice(middle).join(' ')].filter(Boolean);
-  const size=Math.min(...lines.map(t=>fitFont(t,150,1460)));
+  const size=Math.min(...lines.map(t=>fitFont(t,150*DISPLAY_SCALE,1460)));
   const caption=phase(f,p.caption_start??0,p.caption_frames??10,EASE_OUT);
   return <AbsoluteFill style={{background:'#141414'}}>
     <AbsoluteFill style={{background:'radial-gradient(ellipse at 40% 50%, #2a2a2a 0%, #141414 70%)'}}/>
@@ -23,7 +23,7 @@ const TextHighlightSplit = ({picture,isVideo,p,f}) => {
           textShadow:'0 4px 6px #0008, 0 14px 40px #0008'}}>
           <RisingWords text={line} frame={f} start={p.text_start+i*4} duration={p.arrival_frames+4} stagger={2}/>
         </div>)}
-        {p.caption && <div style={{marginTop:50,color:'#d8d2c6',fontSize:64,opacity:caption,transform:`translateY(${(1-caption)*24}px)`}}>{p.caption.toLowerCase()}</div>}
+        {p.caption && <div style={{marginTop:50,color:'#d8d2c6',fontFamily:FONT.ui,fontWeight:400,fontSize:54,opacity:caption,transform:`translateY(${(1-caption)*24}px)`}}>{p.caption.toLowerCase()}</div>}
       </div>
     </AbsoluteFill>
     <div style={{position:'absolute',left:1920-960*split,top:0,width:960,height:1080,overflow:'hidden',boxShadow:'-30px 0 60px #000a'}}>
@@ -65,7 +65,7 @@ const SplitVerdict = ({left,right,labels,p,f}) => {
           </div>
         </div>
         <div style={{position:'absolute',top:812,left:centers[i]-380,width:760,textAlign:'center',color:'white',
-          fontSize:fitFont(label,52,700),letterSpacing:2,textShadow:'0 3px 12px #000a'}}>
+          fontFamily:FONT.ui,fontWeight:500,fontSize:fitFont(label,46,700,'ui'),letterSpacing:0,textShadow:'0 3px 12px #000a'}}>
           {/* Every letter keeps its place from the start, so the line does not slide while it is typed. */}
           {letters.map((char,n)=>{
             const struck=start+frames*n/Math.max(1,letters.length), age=Math.min(1,Math.max(0,(f-struck)/3));
@@ -92,7 +92,7 @@ const DetailCallouts = ({picture,isVideo,p,f}) => {
           const [lx,ly]=a.label_point.map((v,n)=>v*(n?1080:1920));
           const tagFrames=Math.min(8,a.draw_frames);
           const tag=phase(f,a.start_frame+a.draw_frames-tagFrames,tagFrames);
-          const label=a.label.toLowerCase(),size=fitFont(label,44,460),width=Math.min(500,Math.max(180,label.length*size*.5+44));
+          const label=a.label.toLowerCase(),size=fitFont(label,38,450,'ui'),width=Math.min(500,Math.max(180,textWidth(label,size,'ui')+48));
           const edge=lx+(ax>lx?width/2:-width/2);
           return <g key={i}>
             <circle cx={ax} cy={ay} r={6} fill="#fff" opacity={line} style={{filter:'drop-shadow(0 0 12px #ffb390)'}}/>
@@ -100,7 +100,7 @@ const DetailCallouts = ({picture,isVideo,p,f}) => {
               pathLength="1" strokeDasharray="1" strokeDashoffset={1-line} opacity={line>0?1:0}/>
             <g opacity={tag} transform={`translate(${lx},${ly+(1-tag)*12})`}>
               <rect x={-width/2} y={-36} width={width} height={72} rx="17" fill="#08090d" stroke="#c9c9c9" strokeWidth="2"/>
-              <text fill="#fff" fontSize={size} fontFamily="coolvetica" textAnchor="middle" dominantBaseline="central">{label}</text>
+              <text fill="#fff" fontSize={size} fontFamily={FONT.ui} fontWeight={500} textAnchor="middle" dominantBaseline="central">{label}</text>
             </g>
           </g>;
         })}
@@ -115,8 +115,8 @@ const LowerThirdContrast = ({picture,isVideo,p,f,groupFrames=150}) => {
   const theme=useTheme();
   const right=p.side==='right';
   const row=p.segments.map(a=>a.text.toLowerCase()).join(' ');
-  const size=fitFont(row,67,1650);
-  const heading=p.heading.toLowerCase(), headingSize=fitFont(heading,74,1660);
+  const size=fitFont(row,56,1600,'ui',600);
+  const heading=p.heading.toLowerCase(), headingSize=fitFont(heading,74*DISPLAY_SCALE,1660);
   const rule=phase(f,p.heading_start,p.arrival_frames+6,EASE_PEN);
   const life=phase(f,0,Math.max(1,groupFrames-1),Easing.linear);
   return <AbsoluteFill>
@@ -135,8 +135,8 @@ const LowerThirdContrast = ({picture,isVideo,p,f,groupFrames=150}) => {
           const text=a.text.toLowerCase();
           const rise=phase(f,a.start_frame,Math.max(8,Math.min(14,a.reveal_frames)),EASE_OUT);
           const mark=phase(f,a.start_frame+2,Math.max(8,a.reveal_frames),EASE_PEN);
-          return <div key={i} style={{position:'relative',padding:'8px 0',fontSize:size,whiteSpace:'nowrap',
-            fontStyle:a.highlight?'italic':'normal',textShadow:'0 3px 5px #0008'}}>
+          return <div key={i} style={{position:'relative',padding:'8px 0',fontFamily:FONT.ui,fontSize:size,whiteSpace:'nowrap',
+            fontWeight:a.highlight?600:400,textShadow:'0 3px 5px #0008'}}>
             <span style={{position:'relative',display:'block',overflow:'hidden',padding:'0 .06em .14em',margin:'0 -.06em -.14em'}}>
               <span style={{display:'block',color:a.highlight?`color-mix(in srgb, ${theme.accentText} ${Math.round(mark*100)}%, #fff)`:'#fff',transform:`translateY(${(1-rise)*112}%)`}}>{text}</span>
             </span>

@@ -279,8 +279,9 @@ class FullscreenModuleTests(unittest.TestCase):
                   scene(2, 6.5, 9, "ai_still", files=["p2.webp"]), scene(3, 9, 24)]
         spoken = [{"word": f"w{i}", "start": i * .5, "end": i * .5 + .4} for i in range(26)]
         session = {"scene_dir": tempfile.mkdtemp(), "audio_duration": 24, "chunks": copy.deepcopy(chunks), "assets": {},
-                   "varagent": {"base_chunks": chunks, "words": spoken, "theme": "", "chapters": []}, "language": "es",
-                   "cancel": threading.Event(), "episode": normalize_episode({"seed": 2})}
+                   # A window after the 25-second cold open (Stage 4), so the modules are not on protected scenes.
+                   "varagent": {"base_chunks": chunks, "words": spoken, "theme": "", "chapters": [], "window": {"start": 100}},
+                   "language": "es", "cancel": threading.Event(), "episode": normalize_episode({"seed": 2})}
         row = lambda i, t, p, e: {"chunk_id": i, "template": t, "params_json": json.dumps(p), "media_mode": "frame",
                                   "frame_offset": 0, "energy": e, "anchor_word": -1, "reason": ""}
         plan = {"scene_updates": [row(0, "photo_dissection", {"tag": "el monolito", "focus_box": [.3, .3, .3, .3]}, "emphasis"),

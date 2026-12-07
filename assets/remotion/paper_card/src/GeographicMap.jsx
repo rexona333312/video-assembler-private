@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {AbsoluteFill,useCurrentFrame,delayRender,continueRender,cancelRender,interpolate,Easing,staticFile} from 'remotion';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import {useCoolvetica} from './Fonts';
+import {FONT, useChannelFonts} from './Fonts';
 import {motionFor} from './Theme';
 
 // Four map skins, one per episode theme (geo.skin may name one). A skin grades the imagery, sets the vignette,
@@ -13,29 +13,29 @@ import {motionFor} from './Theme';
 export const MAP_SKINS={
   neutral:{ground:'#172120',raster:{'raster-brightness-max':.85,'raster-saturation':-.25},tint:null,vignette:'radial-gradient(ellipse at center,transparent 40%,#080b0d88)',
     route:'#e54e46',pin:'#e5c65f',area:'#e5c65f',border:['#e5e1cc',.4],dash:null,
-    label:{background:'#11191be8',color:'#f4ecdc',font:'coolvetica',size:28,transform:'none',spacing:'0'},
-    title:{place:'top-left',font:'coolvetica',size:46,color:'#f0e9da',date:'#e86152'},
+    label:{background:'#11191be8',color:'#f4ecdc',weight:500,size:27,transform:'none',spacing:'0'},
+    title:{place:'top-left',weight:600,size:44,transform:'none',color:'#f0e9da',date:'#e86152'},
     relief:{sea:'#13262b',land:'#2c3a33',shadow:'#0b1513',highlight:'#5d6b5b',graticule:'#e5e1cc22'}},
   horror:{ground:'#07090b',raster:{'raster-saturation':-.85,'raster-brightness-max':.6,'raster-contrast':.25,'raster-hue-rotate':180},
     tint:{color:'#9fb3c2',blend:'multiply',opacity:.35},
     vignette:'radial-gradient(ellipse 70% 70% at 50% 50%,transparent 30%,#000000e6 100%)',
     route:'#e01b24',pin:'#dfe3e6',area:'#a30d14',border:['#9fb3c2',.22],dash:null,
-    label:{background:'#000000b0',color:'#e4dfd4',font:'"special elite"',size:26,transform:'uppercase',spacing:'.12em',rule:'#a30d14'},
-    title:{place:'bottom-left',font:'"special elite"',size:40,color:'#e4dfd4',date:'#c3121b',rule:'#a30d14',spacing:'.14em'},
+    label:{background:'#000000b0',color:'#e4dfd4',weight:500,size:23,transform:'uppercase',spacing:'.12em',rule:'#a30d14'},
+    title:{place:'bottom-left',weight:600,size:36,transform:'uppercase',color:'#e4dfd4',date:'#c3121b',rule:'#a30d14',spacing:'.1em'},
     relief:{sea:'#07090b',land:'#2b3036',shadow:'#000000',highlight:'#8a96a3',graticule:'#9fb3c222'}},
   paleo:{ground:'#d8c59b',raster:{'raster-saturation':-.6,'raster-brightness-min':.2,'raster-contrast':-.1,'raster-hue-rotate':-20},
     tint:{color:'#d9b77a',blend:'multiply',opacity:.3},
     vignette:'radial-gradient(ellipse 85% 85% at 50% 50%,transparent 50%,#5a3d1488 100%)',
     route:'#7a3b0c',pin:'#b5651d',area:'#b5651d',border:['#4a2f12',.35],dash:[2,1.6],
-    label:{background:'#f3e7cbf0',color:'#2a2013',font:'"special elite"',size:26,transform:'none',spacing:'.02em',border:'#7a3b0c'},
-    title:{place:'bottom-right',font:'"special elite"',size:40,color:'#2a2013',date:'#84460f',paper:'#f3e7cbf2'},
+    label:{background:'#f3e7cbf0',color:'#2a2013',weight:500,size:26,transform:'none',spacing:'0',border:'#7a3b0c'},
+    title:{place:'bottom-right',weight:600,size:36,transform:'uppercase',color:'#2a2013',date:'#84460f',paper:'#f3e7cbf2',spacing:'.06em'},
     relief:{sea:'#c9d3c4',land:'#e8d8b0',shadow:'#a98f5f',highlight:'#fff6dc',graticule:'#7a3b0c30'}},
   celebrity:{ground:'#0d0b08',raster:{'raster-saturation':-.1,'raster-contrast':.2,'raster-brightness-max':.7},
     tint:{color:'#ffc46b',blend:'soft-light',opacity:.25},
     vignette:'radial-gradient(ellipse 80% 70% at 50% 50%,transparent 35%,#0d0b08cc 100%)',
     route:'#f2cb62',pin:'#ffd84a',area:'#d9ae45',border:['#f7ecd0',.3],dash:null,glow:true,
-    label:{background:'#120f0ad9',color:'#f7ecd0',font:'coolvetica',size:24,transform:'uppercase',spacing:'.18em',rule:'#d9ae45'},
-    title:{place:'top-center',font:'coolvetica',size:42,color:'#f7ecd0',date:'#d9ae45',spacing:'.2em',lines:'#d9ae45'},
+    label:{background:'#120f0ad9',color:'#f7ecd0',weight:500,size:22,transform:'uppercase',spacing:'.16em',rule:'#d9ae45'},
+    title:{place:'top-center',weight:600,size:36,transform:'uppercase',color:'#f7ecd0',date:'#d9ae45',spacing:'.16em',lines:'#d9ae45'},
     relief:{sea:'#0d0b08',land:'#2a241a',shadow:'#050403',highlight:'#8a7550',graticule:'#d9ae4522'}},
 };
 
@@ -82,9 +82,10 @@ const buildStyle=(p,skin,tileBase,status)=>{
 const Title=({p,skin,k})=>{
   const t=skin.title;
   if(!p.title&&!p.date)return null;
-  const box={position:'absolute',color:t.color,fontFamily:t.font,letterSpacing:t.spacing??'.02em',textShadow:t.paper?'none':'0 3px 9px #000'};
-  const date=p.date&&<div style={{fontSize:t.size*.62*k,letterSpacing:'.2em',color:t.date,marginBottom:14*k}}>{p.date}</div>;
-  const title=p.title&&<div style={{fontSize:t.size*k}}>{t.font==='coolvetica'&&t.place!=='top-center'?p.title:p.title.toUpperCase()}</div>;
+  const box={position:'absolute',color:t.color,fontFamily:FONT.ui,fontWeight:t.weight,lineHeight:1.18,letterSpacing:t.spacing??'0',textShadow:t.paper?'none':'0 3px 9px #000'};
+  // Dates and years are set in the mono role; the title and labels in the ui role (Fonts.jsx).
+  const date=p.date&&<div style={{fontFamily:FONT.mono,fontWeight:500,fontSize:t.size*.62*k,letterSpacing:'.12em',color:t.date,marginBottom:14*k}}>{p.date}</div>;
+  const title=p.title&&<div style={{fontSize:t.size*k}}>{t.transform==='uppercase'?p.title.toUpperCase():p.title}</div>;
   if(t.place==='bottom-left')return <div style={{...box,left:90*k,bottom:110*k,maxWidth:1100*k}}>
     <div style={{width:120*k,height:3*k,background:t.rule,marginBottom:20*k}}/>{date}{title}</div>;
   if(t.place==='bottom-right')return <div style={{...box,right:80*k,bottom:100*k,maxWidth:900*k,background:t.paper,
@@ -92,12 +93,12 @@ const Title=({p,skin,k})=>{
   if(t.place==='top-center')return <div style={{...box,left:0,right:0,top:64*k,textAlign:'center'}}>
     <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:26*k}}>
       <div style={{width:110*k,height:1.5*k,background:t.lines}}/>{title}<div style={{width:110*k,height:1.5*k,background:t.lines}}/></div>
-    {p.date&&<div style={{fontSize:t.size*.55*k,letterSpacing:'.3em',color:t.date,marginTop:12*k}}>{p.date}</div>}</div>;
+    {p.date&&<div style={{fontFamily:FONT.mono,fontWeight:500,fontSize:t.size*.55*k,letterSpacing:'.24em',color:t.date,marginTop:12*k}}>{p.date}</div>}</div>;
   return <div style={{...box,top:70*k,left:90*k,right:90*k}}>{date}{title}</div>;
 };
 
 export const GeographicMap=({geo:p,tileBase,tileStatus,theme,motionProfile,energy})=>{
-  useCoolvetica();
+  useChannelFonts();
   const skin=MAP_SKINS[p.skin??theme]??MAP_SKINS.neutral;
   const motion=motionFor(motionProfile,energy);
   const f=useCurrentFrame(),container=useRef(),[map,setMap]=useState(),[labels,setLabels]=useState([]);
@@ -160,7 +161,7 @@ export const GeographicMap=({geo:p,tileBase,tileStatus,theme,motionProfile,energ
     map.triggerRepaint();
   },[f,map,p,motion.hardCut]);
   const L=skin.label,offline=tileStatus&&tileStatus.satellite===false;
-  return <AbsoluteFill style={{background:skin.ground,fontFamily:'coolvetica',overflow:'hidden'}}>
+  return <AbsoluteFill style={{background:skin.ground,fontFamily:FONT.ui,overflow:'hidden'}}>
     <AbsoluteFill ref={container}/>
     {skin.tint&&<AbsoluteFill style={{pointerEvents:'none',background:skin.tint.color,mixBlendMode:skin.tint.blend,opacity:skin.tint.opacity}}/>}
     <AbsoluteFill style={{pointerEvents:'none',background:skin.vignette}}/>
@@ -168,11 +169,11 @@ export const GeographicMap=({geo:p,tileBase,tileStatus,theme,motionProfile,energ
       {r.point&&<div style={{margin:'0 auto 8px',width:12,height:12,background:r.color??skin.pin,border:`2px solid ${theme==='paleo'?'#2a2013':'white'}`,
         borderRadius:theme==='celebrity'?2:'50%',transform:theme==='celebrity'?'rotate(45deg)':undefined}}/>}
       <span style={{display:'inline-block',whiteSpace:'nowrap',padding:'8px 16px',background:L.background,color:L.color,fontSize:L.size,
-        fontFamily:L.font,textTransform:L.transform,letterSpacing:L.spacing,borderBottom:L.rule?`3px solid ${L.rule}`:undefined,
+        fontFamily:FONT.ui,fontWeight:L.weight,lineHeight:1.2,textTransform:L.transform,letterSpacing:L.spacing,borderBottom:L.rule?`3px solid ${L.rule}`:undefined,
         border:L.border?`1.5px solid ${L.border}`:undefined}}>{r.label}</span>
     </div>)}
     <Title p={p} skin={skin} k={k}/>
-    <div style={{position:'absolute',bottom:12,left:20,fontSize:16,color:'#e5e1d8',background:'#07100eb8',padding:'5px 10px'}}>
+    <div style={{position:'absolute',bottom:12,left:20,fontFamily:FONT.mono,fontWeight:400,fontSize:14,color:'#e5e1d8',background:'#07100eb8',padding:'5px 10px'}}>
       {offline?`${tileStatus.terrain===false?'':'Relief: Mapzen terrain / source agencies | '}Land and boundaries: Natural Earth (modern) | stylised map`
         :'Imagery: NASA Blue Marble / GIBS (500 m) | Terrain: Mapzen / source agencies | Boundaries: Natural Earth (modern)'}</div>
   </AbsoluteFill>;

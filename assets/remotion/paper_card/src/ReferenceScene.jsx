@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, Easing, Img, Video, interpolate, staticFile, useCurrentFrame} from 'remotion';
-import {useCoolvetica, fitFont} from './Fonts';
+import {DISPLAY_SCALE, FONT, fitFont, useChannelFonts} from './Fonts';
 import {EASE_OUT, EASE_PEN, MarkerStroke, RisingWords, fitLines, measureText, strokeProgress} from './TextKit';
 import {Exit, pick, useSeed, useTheme, VintageBackdrop} from './Theme';
 import {nextComponents} from './NextReferenceScene';
@@ -18,7 +18,7 @@ const Vignette = ({opacity = 1}) => <AbsoluteFill style={{opacity,
 
 const Chapter = ({picture, isVideo, p, f, groupFrames = 150}) => {
   const seed = useSeed();
-  const text = p.text.toLowerCase(), size = fitFont(text, 132, 1520);
+  const text = p.text.toLowerCase(), size = fitFont(text, 132 * DISPLAY_SCALE, 1520);
   // A large numeral sits behind the title: `number` if given, otherwise the first number in the text.
   const numeral = p.number ?? (text.match(/\d+/) ?? [null])[0];
   const reveal = p.reveal ?? pick(seed, ['words', 'letters']);
@@ -63,7 +63,7 @@ const DateCounter = ({picture, isVideo, p, f}) => {
   const exact = (p.from_year ?? p.year)+((p.year)-(p.from_year ?? p.year))*count;
   const value = Math.ceil(exact), fraction = value-exact;
   const counting = count > 0 && count < 1;
-  const size = 176, spacing = 46;
+  const size = Math.round(176 * DISPLAY_SCALE), spacing = 46;
   // The ruler under the year travels with the count, so the number is read off a moving scale.
   const shift = ((exact * spacing) % spacing + spacing) % spacing;
   return <AbsoluteFill>
@@ -83,7 +83,7 @@ const DateCounter = ({picture, isVideo, p, f}) => {
     <div style={{position: 'absolute', left: 960-11, top: 486-10, width: 22, height: 22, background: theme.accent,
       transform: `rotate(45deg) scale(${arrival})`, boxShadow: '0 0 0 3px #fff'}} />
     <div style={{position: 'absolute', top: 520, left: 460, width: 1000, height: size,
-      overflow: 'hidden', textAlign: 'center', color: '#fff', fontSize: size, opacity: text, letterSpacing: '0.01em',
+      overflow: 'hidden', textAlign: 'center', color: '#fff', fontSize: size, opacity: text, letterSpacing: '0.01em', fontVariantNumeric: 'tabular-nums',
       transform: `translateY(${(1 - arrival) * 26}px)`, textShadow: '0 4px 6px rgba(0,0,0,.55), 0 12px 40px rgba(0,0,0,.5)'}}>
       <div style={{transform: `translateY(${-fraction*size}px)`}}>
         <div style={{height: size, lineHeight: `${size}px`}}>{value}</div>
@@ -97,7 +97,7 @@ const DateCounter = ({picture, isVideo, p, f}) => {
 const Statement = ({picture, isVideo, p, f}) => {
   const theme = useTheme();
   const text = p.text.toLowerCase();
-  const {fontSize: size, lines} = fitLines(text, 96, 1180, 3);
+  const {fontSize: size, lines} = fitLines(text, 96 * DISPLAY_SCALE, 1180, 3);
   const widths = lines.map(line => measureText(line, size));
   const arrival = progress(f, 0, p.arrival_frames, EASE_OUT);
   const reveal = strokeProgress(progress(f, p.reveal_start, p.reveal_frames, Easing.linear), widths);
@@ -140,13 +140,13 @@ const Evidence = ({left, right, labels, p, f}) => {
       </div>
       <div style={{position: 'absolute', left: [279,1119][i], top: 732+(1-label)*18, width: 522, height:74,
         padding: '0 20px', lineHeight:'74px', boxSizing: 'border-box', textAlign: 'center', color: '#fff', background: '#bf1530',
-        opacity: label, fontSize: fitFont(labels[i].toLowerCase(), 62, 482)}}>{labels[i].toLowerCase()}</div>
+        opacity: label, fontFamily: FONT.ui, fontWeight: 500, fontSize: fitFont(labels[i].toLowerCase(), 54, 482, 'ui')}}>{labels[i].toLowerCase()}</div>
     </React.Fragment>)}
   </AbsoluteFill>;
 };
 
 export const ReferenceScene = ({variant, motionParams: p, frameOffset = 0, archivePhoto = false, ...props}) => {
-  useCoolvetica();
+  useChannelFonts();
   const f = useCurrentFrame()+frameOffset;
   const components = {chapter_heading: Chapter, date_countback: DateCounter,
     editorial_statement: Statement, paired_evidence: Evidence, ...nextComponents, ...lateComponents};
@@ -155,7 +155,7 @@ export const ReferenceScene = ({variant, motionParams: p, frameOffset = 0, archi
   const framePhoto = archivePhoto && ['object_pointer', 'detail_callouts', 'corner_section'].includes(variant);
   const enter = framePhoto ? progress(f, 3, 13) : 1;
   const scene = <Component {...props} p={p} f={f} archivePhoto={archivePhoto} />;
-  return <AbsoluteFill style={{fontFamily: 'coolvetica', overflow: 'hidden'}}>
+  return <AbsoluteFill style={{fontFamily: FONT.display, fontWeight: 700, letterSpacing: '0.01em', overflow: 'hidden'}}>
     {framePhoto ? <><VintageBackdrop />
       <AbsoluteFill style={{transform: `translateY(${(1 - enter) * 65}px) scale(.84)`, opacity: enter,
         outline: '10px solid #e9e4dc', boxShadow: '0 26px 75px #0009', overflow: 'hidden'}}>{scene}</AbsoluteFill>

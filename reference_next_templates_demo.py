@@ -119,7 +119,7 @@ def main():
         item['template_sound'] = 'Local library SFX at original gain × 0.30; no generated narration'
         rows.append(f'''<section data-template="{template}"><h2>{clip}{'–67' if clip==66 else ''} · {template.replace('_',' ')}</h2>
 <p>{html.escape(item['transcript'])}</p><div class="pair"><figure><figcaption>Референс</figcaption><video preload="metadata" src="{ref.name}?range=1" playsinline></video></figure>
-<figure><figcaption>Наш шаблон · Coolvetica</figcaption><video preload="metadata" src="{own.name}?range=1" playsinline></video></figure></div>
+<figure><figcaption>Наш шаблон · Barlow Condensed / IBM Plex</figcaption><video preload="metadata" src="{own.name}?range=1" playsinline></video></figure></div>
 <div class="controls"><button class="play">▶ Вместе</button><button class="reset">Сначала</button>
 <button class="step">+1 кадр</button><input type="range" min="0" max="{item['duration']:.6f}" step="0.033333" value="0">
 <output>0.00 с</output><select aria-label="Звук"><option value="ours">Звук шаблона</option><option value="ref">Звук референса</option><option value="mute">Без звука</option></select></div></section>''')

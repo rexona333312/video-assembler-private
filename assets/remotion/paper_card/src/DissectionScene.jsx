@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, Easing, Img, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
-import {useCoolvetica, fitFont} from './Fonts';
+import {FONT, fitFont, useChannelFonts} from './Fonts';
 import {clamp01} from './TextKit';
 import {CreditLine} from './PhotoStill';
 import {motionEase, pick, useExit, useMotion, useStage, vary, VintageBackdrop} from './Theme';
@@ -10,11 +10,10 @@ import {motionEase, pick, useExit, useMotion, useStage, vary, VintageBackdrop} f
 // eye to a 2–5 word factual tag, and a small cleaned credit sits in the corner.
 // Dark themes and the neutral one sit on a dark mat; the field-notebook theme (paleo) on its textured paper.
 const GROUND = {neutral: 'dark', horror: 'dark', paleo: 'paper', celebrity: 'dark'};
-const TAG_FACE = {neutral: 'coolvetica', horror: '"special elite"', paleo: '"special elite"', celebrity: 'coolvetica'};
 const CAMERA = Easing.bezier(0.45, 0, 0.15, 1);
 
 export const DissectionScene = ({picture, pictureWidth = 1600, pictureHeight = 1000, motionParams: p, theme: themeName}) => {
-  useCoolvetica();
+  useChannelFonts();
   const frame = useCurrentFrame();
   const {width, height} = useVideoConfig();
   const stage = useStage(), theme = stage.theme, seed = stage.seed;
@@ -67,9 +66,8 @@ export const DissectionScene = ({picture, pictureWidth = 1600, pictureHeight = 1
   const fromX = tagSide === 'right' ? x1 + pad : x0 - pad, fromY = (y0 + y1) / 2;
   const toX = tagSide === 'right' ? tagX : tagX + tagW, toY = tagY + 40 * k;
   const lead = clamp01((mark - 0.5) * 2);
-  const face = TAG_FACE[themeName] ?? 'coolvetica';
   const text = String(p.tag);
-  const size = fitFont(text, 54 * k, tagW - 40 * k, face.replace(/"/g, ''));
+  const size = fitFont(text, 50 * k, tagW - 44 * k, 'ui', 600);
 
   return <AbsoluteFill style={{background: dark ? theme.mat : theme.frameSurface, overflow: 'hidden'}}>
     {dark ? <>
@@ -105,8 +103,8 @@ export const DissectionScene = ({picture, pictureWidth = 1600, pictureHeight = 1
       transform: `translateX(${(1 - tagIn) * (tagSide === 'right' ? 24 : -24) * k}px)`,
       textAlign: tagSide === 'right' ? 'left' : 'right'}}>
       <span style={{display: 'inline-block', padding: `${12 * k}px ${20 * k}px`, background: dark ? theme.accent : theme.block,
-        color: dark ? theme.accentInk : '#fff', fontFamily: face, fontSize: size, lineHeight: 1.1,
-        letterSpacing: face === 'coolvetica' ? '.01em' : '.04em', boxShadow: `0 ${8 * k}px ${24 * k}px rgba(0,0,0,.35)`}}>{text}</span>
+        color: dark ? theme.accentInk : '#fff', fontFamily: FONT.ui, fontWeight: 600, fontSize: size, lineHeight: 1.18,
+        letterSpacing: '0', boxShadow: `0 ${8 * k}px ${24 * k}px rgba(0,0,0,.35)`}}>{text}</span>
     </div>
     <CreditLine text={p.credit} color={ink} k={k} align="right"
       style={{position: 'absolute', right: 34 * k, bottom: 26 * k, opacity: arrive * (1 - out)}} />

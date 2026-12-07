@@ -1,6 +1,6 @@
-import React, {useEffect, useState} from 'react';
-import {AbsoluteFill, Img, continueRender, delayRender, interpolate, staticFile,
-  useCurrentFrame, useVideoConfig} from 'remotion';
+import React from 'react';
+import {AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
+import {DISPLAY_SCALE, FONT, fitFont, useChannelFonts} from './Fonts';
 
 import {LabelBar, RisingWords} from './TextKit';
 import {Exit, useExit, VintageBackdrop} from './Theme';
@@ -20,16 +20,7 @@ export const PersonIntro = ({picture, pictureWidth, pictureHeight,
   const frame = useCurrentFrame();
   const leaving = useExit();
   const {durationInFrames} = useVideoConfig();
-  const [fontHandle] = useState(() => delayRender('Loading character font'));
-  useEffect(() => {
-    const font = new FontFace('coolvetica', `url("${staticFile('fonts/coolvetica-rg.ttf')}")`);
-    let active = true;
-    font.load().then(loaded => {
-      document.fonts.add(loaded);
-      if (active) continueRender(fontHandle);
-    }).catch(() => {if (active) continueRender(fontHandle);});
-    return () => {active = false;};
-  }, [fontHandle]);
+  useChannelFonts();
   const layout = layouts[placement];
   const arrival = Math.min(motionParams.arrival_frames ?? 36, Math.max(1, (durationInFrames - 1) / 1.4));
   const phase = (delay = 0) => interpolate(frame, [delay, delay + arrival], [0, 1],
@@ -41,7 +32,7 @@ export const PersonIntro = ({picture, pictureWidth, pictureHeight,
   const scale = Math.min(970 / pictureHeight, layout.maxWidth / pictureWidth);
   const w = pictureWidth * scale, h = pictureHeight * scale;
   const nameSize = placement === 'center' ? 68 : 98;
-  const titleSize = Math.min(nameSize, layout.textWidth / Math.max(8, personName.length) * 1.6);
+  const titleSize = fitFont(personName.toUpperCase(), nameSize * DISPLAY_SCALE, layout.textWidth);
   const [tipX, tipY] = layout.tip;
   return <AbsoluteFill style={{background: '#111214', overflow: 'hidden'}}>
     <VintageBackdrop style={{filter: `blur(${motionParams.background_blur ?? 0}px)`,
@@ -52,13 +43,13 @@ export const PersonIntro = ({picture, pictureWidth, pictureHeight,
       opacity: Math.min(1, person * 3), filter: 'drop-shadow(0px 12px 28px rgba(0,0,0,.45))'}} />
     <Exit to={placement === 'right' ? 'left' : 'right'}>
     <div style={{position: 'absolute', left: layout.textX, top: 465, width: layout.textWidth,
-      color: '#fff', fontFamily: 'coolvetica, sans-serif', textAlign: 'left',
+      color: '#fff', fontFamily: FONT.display, fontWeight: 700, textAlign: 'left',
       textShadow: '0 3px 4px rgba(0,0,0,.5), 0 8px 28px rgba(0,0,0,.55)'}}>
-      <div style={{fontSize: titleSize, lineHeight: 1.05, letterSpacing: '0.035em', textTransform: 'uppercase'}}>
+      <div style={{fontSize: titleSize, lineHeight: 1.02, letterSpacing: '0.03em', textTransform: 'uppercase'}}>
         <RisingWords text={personName} frame={frame} start={arrival * .18} duration={arrival * .7} stagger={arrival * .08} />
       </div>
-      {personRole && <div style={{fontSize: placement === 'center' ? 31 : 42, marginTop: 24, lineHeight: 1.2,
-        letterSpacing: '.025em', textTransform: 'uppercase', textShadow: 'none', transform: 'rotate(-1.2deg)', transformOrigin: 'left center'}}>
+      {personRole && <div style={{fontFamily: FONT.ui, fontWeight: 600, fontSize: placement === 'center' ? 28 : 36, marginTop: 24, lineHeight: 1.2,
+        letterSpacing: '.04em', textTransform: 'uppercase', textShadow: 'none', transform: 'rotate(-1.2deg)', transformOrigin: 'left center'}}>
         <LabelBar frame={frame} start={arrival * .45}>{personRole}</LabelBar>
       </div>}
     </div>

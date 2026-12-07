@@ -1,7 +1,7 @@
 import React, {useEffect, useId, useState} from 'react';
 import {AbsoluteFill, Img, Video, continueRender, delayRender, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {MOTIONS} from './V2';
-import {useCoolvetica} from './Fonts';
+import {DISPLAY_SCALE, FONT, useChannelFonts} from './Fonts';
 import {EASE_OUT, EASE_PEN, INK, MarkerStroke, RisingWords, clamp01, fitLines} from './TextKit';
 import {exitAt, motionEase, pick, useExit, useMotion, useStage, vary, VINTAGE_BACKGROUND, VintageBackdrop} from './Theme';
 import {CreditLine} from './PhotoStill';
@@ -73,16 +73,16 @@ const useLuminance = (source, enabled) => {
 // the title is underlined with a marker, so the block reads as being written, not faded in.
 const Caption = ({title, text, frame, start, left, width, k, tempo, color}) => {
   const leaving = useExit();
-  const heading = fitLines(title.toLowerCase(), 88 * k, width, 3);
-  const body = fitLines(text, 46 * k, width, 8);
+  const heading = fitLines(title.toLowerCase(), 88 * DISPLAY_SCALE * k, width, 3, 'display');
+  const body = fitLines(text, 40 * k, width, 8, 'ui');
   const light = color !== INK;
   const shadow = light ? '0 2px 4px rgba(0,0,0,.6), 0 6px 24px rgba(0,0,0,.45)' : undefined;
   const underline = EASE_PEN(clamp01((frame - start - (6 + heading.lines.length * 3) * tempo) / (13 * tempo)));
   const bodyStart = start + (title ? 12 + heading.lines.length * 3 : 0) * tempo;
-  return <div style={{position: 'absolute', left, top: 0, width, fontFamily: 'coolvetica', opacity: 1 - Math.min(1, leaving * 1.6),
+  return <div style={{position: 'absolute', left, top: 0, width, fontFamily: FONT.ui, opacity: 1 - Math.min(1, leaving * 1.6),
     transform: `translateY(-50%) translateY(${leaving * 40 * k}px)`,
     color, textShadow: shadow, textAlign: 'left'}}>
-    {title && <div style={{fontSize: heading.fontSize, lineHeight: 1.06, letterSpacing: '0.004em'}}>
+    {title && <div style={{fontFamily: FONT.display, fontWeight: 700, fontSize: heading.fontSize, lineHeight: 1.04, letterSpacing: '0.012em'}}>
       {heading.lines.map((line, i) => <div key={i} style={{whiteSpace: 'nowrap'}}>
         <RisingWords text={line} frame={frame} start={start + i * 3 * tempo} duration={14 * tempo} stagger={1.5 * tempo} />
       </div>)}
@@ -90,7 +90,7 @@ const Caption = ({title, text, frame, start, left, width, k, tempo, color}) => {
         <MarkerStroke fill progress={underline} seed={title.length} width={260 * k} height={11 * k} tone="accent" />
       </div>
     </div>}
-    {text && <div style={{fontSize: body.fontSize, lineHeight: 1.34, opacity: light ? .94 : .86}}>
+    {text && <div style={{fontWeight: 400, fontSize: body.fontSize, lineHeight: 1.38, opacity: light ? .94 : .86}}>
       {body.lines.map((line, i) => {
         const rise = EASE_OUT(clamp01((frame - bodyStart - i * 3 * tempo) / (14 * tempo)));
         return <div key={i} style={{overflow: 'hidden', whiteSpace: 'nowrap', padding: '0 0 .1em', marginBottom: '-.1em'}}>
@@ -115,7 +115,7 @@ export const PaperCard = ({picture, from, isVideo, pictureWidth, pictureHeight, 
   const captionTitle = motionParams.caption_title ?? '';
   const captionText = motionParams.caption_text ?? motionParams.caption ?? '';
   const hasCaption = Boolean(captionTitle || captionText);
-  useCoolvetica();
+  useChannelFonts();
   const luminance = useLuminance(staticFile(stage.background ?? VINTAGE_BACKGROUND), (hasCaption || Boolean(motionParams.photo_credit)) && !motionParams.caption_color);
 
   // ----- layout: the picture decides the card, never the other way round -----

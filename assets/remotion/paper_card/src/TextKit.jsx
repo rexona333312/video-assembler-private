@@ -1,6 +1,7 @@
 import React from 'react';
 import {Easing} from 'remotion';
 import {motionEase, useTheme} from './Theme';
+import {textWidth} from './Fonts';
 
 // Shared typography helpers for the text templates. Everything here is a pure function of its
 // arguments: no timers, no unseeded randomness.
@@ -13,17 +14,13 @@ export const EASE_OUT = t => motionEase(t);
 export const EASE_PEN = Easing.bezier(0.3, 0, 0.2, 1);
 export const INK = '#16130f';
 
-let context;
-export const measureText = (text, fontSize) => {
-  if (typeof document === 'undefined') return text.length * fontSize * 0.5;
-  context ??= document.createElement('canvas').getContext('2d');
-  context.font = `${fontSize}px coolvetica`;
-  return context.measureText(text).width;
-};
+// Measures in the role the text is set in (Fonts.jsx): 'display' (Barlow Condensed), 'ui' (IBM Plex Sans) or 'mono'.
+// Big accent lettering is display; callers setting captions or body copy pass 'ui'.
+export const measureText = (text, fontSize, role = 'display', weight) => textWidth(text, fontSize, role, weight);
 
 // Breaks text into lines no wider than maxWidth, then evens the lines out so a paragraph never
 // ends on a single stranded word. Explicit line breaks in the text are kept.
-export const breakLines = (text, fontSize, maxWidth) => text.split('\n').flatMap(paragraph => {
+export const breakLines = (text, fontSize, maxWidth, role = 'display') => text.split('\n').flatMap(paragraph => {
   const words = paragraph.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const fill = limit => {
@@ -31,7 +28,7 @@ export const breakLines = (text, fontSize, maxWidth) => text.split('\n').flatMap
     let line = '';
     for (const word of words) {
       const next = line ? `${line} ${word}` : word;
-      if (line && measureText(next, fontSize) > limit) {lines.push(line); line = word;} else line = next;
+      if (line && measureText(next, fontSize, role) > limit) {lines.push(line); line = word;} else line = next;
     }
     return [...lines, line];
   };
@@ -49,12 +46,12 @@ export const breakLines = (text, fontSize, maxWidth) => text.split('\n').flatMap
 
 // Largest size up to `preferred` at which the text sets in at most `maxLines` balanced lines.
 // Long sentences wrap first and only then shrink, so they never collapse into one thin strip.
-export const fitLines = (text, preferred, maxWidth, maxLines = 3) => {
-  let fontSize = preferred, lines = breakLines(text, fontSize, maxWidth);
-  const widest = () => Math.max(...lines.map(line => measureText(line, fontSize)));
+export const fitLines = (text, preferred, maxWidth, maxLines = 3, role = 'display') => {
+  let fontSize = preferred, lines = breakLines(text, fontSize, maxWidth, role);
+  const widest = () => Math.max(...lines.map(line => measureText(line, fontSize, role)));
   while ((lines.length > maxLines || widest() > maxWidth) && fontSize > preferred * 0.45) {
     fontSize *= 0.95;
-    lines = breakLines(text, fontSize, maxWidth);
+    lines = breakLines(text, fontSize, maxWidth, role);
   }
   return {fontSize, lines};
 };
@@ -132,10 +129,10 @@ export const QUIET_STYLES = ['color', 'dim', 'grow'];
 // How much the words around a marked phrase should fade for a style, at a given progress.
 export const restOpacity = (variant, progress) => variant === 'dim' ? 1 - 0.58 * progress : variant === 'grow' ? 1 - 0.34 * progress : 1;
 
-export const Marked = ({children, progress, seed = 1, fontSize, lightStyle, style, variant = 'highlight'}) => {
+export const Marked = ({children, progress, seed = 1, fontSize, lightStyle, style, variant = 'highlight', role = 'display'}) => {
   const theme = useTheme();
   const text = String(children);
-  const width = measureText(text, fontSize) + fontSize * 0.68, height = fontSize * 1.16;
+  const width = measureText(text, fontSize, role) + fontSize * 0.68, height = fontSize * 1.16;
   const box = {display: 'block', padding: '0.05em 0.18em', whiteSpace: 'nowrap'};
   const wrap = {position: 'relative', display: 'inline-block', lineHeight: 1.14, margin: '0 -0.1em', ...style};
   if (variant === 'dim') return <span style={wrap}><span style={{...box, ...lightStyle}}>{text}</span></span>;

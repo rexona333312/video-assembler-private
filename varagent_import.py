@@ -15,6 +15,7 @@ from episode_style import (ENERGIES, EPISODE_SCHEMA, MODULES, allowed_templates,
                            normalize_episode, passport_catalog)
 from motion_timing import resolve_scene_timing
 from plan_rules import check_plan, fix_plan, format_report
+from protected_scenes import mark_protected, needs_marking, protected_summary
 from geographic_maps import graphic_placeholder, is_geo_scene
 from narrative_templates import carousel_groups
 from presets import library_catalog, validate_scene, validate_tracks, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
@@ -43,6 +44,7 @@ VarAgent. Не нужны новые chunks, поисковые запросы, 
 ПАСПОРТ ВЫПУСКА (episode) задан заранее: верни его без изменений. Используй ТОЛЬКО шаблоны из
 episode_pool.allowed_templates; модули episode_pool.banned_modules в этом выпуске запрещены полностью.
 hook_style описывает первые 45–60 секунд (director_brief.hook): соблюдай его правило и предел графики.
+Первые 25 секунд — cold open (обложка оживает): приёмы зацепки начинаются после него.
 motion_profile — физика движения выпуска; её считает код, ты задаёшь только роли и опорные слова.
 
 РИТМ — волна, а не квота. Плотность графики меняется по главам вместе с энергией музыки
@@ -53,10 +55,22 @@ motion_profile — физика движения выпуска; её счита
   emphasis — смысловой акцент на опорном слове;
   impact — удар: цифра, дата, поворот сюжета; редко, не подряд.
 Опирайся на director_brief.scene_energy_curve (подсказка из музыки), но решает смысл речи.
-Не меньше трети хронометража остаётся без моушн-графики. Чистая подача реального фото (full_bleed,
+ГРАФИКА ХИРУРГИЧЕСКИ. Видеоряд VarAgent уже динамичный: смена миров, планов, мультишоты. Цель выпуска —
+18–28 % хронометража с активной моушн-графикой (density.target_percent); воздух — чистое видео и чистые
+реальные фото без оверлеев — не меньше 65 % (density.min_air_percent). Ставь графику только там, где без неё
+зритель не поймёт: карта (где это), разбор реального фото (photo_dissection), сравнение (split_compare),
+дата/таймлайн или одна точечная цифра/факт. Не на каждую вторую сцену: между вставками — несколько сцен
+чистого видео; сцена без графики — нормальный выбор, а не пропуск. Чистая подача реального фото (full_bleed,
 dark_mat, editorial_frame без текста поверх) — смена плоскости, а не графика: она входит в воздух.
-Если моушн-графики больше цели паспорта на 15+ п., авто-исправление снимет самые слабые context-оверлеи. Длинные паузы речи (director_brief.pauses)
-— естественные места для смены плоскости, воздуха и переходов.
+Если моушн-графики больше цели паспорта на 15+ п. или воздуха меньше минимума, авто-исправление снимет самые
+слабые context-оверлеи. Длинные паузы речи (director_brief.pauses) — естественные места для смены плоскости,
+воздуха и переходов.
+ЗАЩИЩЁННЫЕ СЦЕНЫ (director_brief.protected_scenes, стайлгайд v14) — без шаблонов, без подачи фото (кроме
+full_bleed) и без текста: cold_open — первые 25 секунд, где оживает композиция обложки; illustrated_moment —
+рисованный регистр (пастель, крафт-бумага, тушь, акварель, гравюра, рисунок): рисунок и есть кадр;
+locked_frame — неподвижные кадры-передышки и кадры под призыв к подписке. В cold_open допустим максимум один
+маркер (marker_highlight/selective_marker) и только с params_json {"cold_open_accent": true}, если без него
+нельзя. Строгая проверка отклоняет план с графикой на защищённых сценах, авто-исправление снимает её.
 Чередование плоскостей: не больше двух оверлеев подряд поверх ИИ-видео; затем breather (сцена без
 графики) или полноэкранное переключение (фото в подаче, карта, таймлайн, сравнение, document_focus).
 Один и тот же модуль — не чаще чем раз в 4 сцены. photo_carousel — максимум одна серия на выпуск.
@@ -116,8 +130,8 @@ still_treatments — необязательная подача кадров-фо
 Подачи отключённых модулей (paper_card → archive_card, photo_still → dark_mat/editorial_frame) не выбирай.
 media_kind сцены: ai_video, ai_still (сгенерированная иллюстрация) или real_photo. ai_still
 НИКОГДА не оформляется как архивное фото: для него только обычный полноэкранный показ.
-Код проверяет план (plan_rules): модули паспорта, повторы, лимиты, плоскости, воздух, зацепку и
-избыточность текста. При validation_feedback исправь указанный конфликт, сохрани остальные
+Код проверяет план (plan_rules): модули паспорта, повторы, лимиты, плоскости, воздух, зацепку,
+защищённые сцены и избыточность текста. При validation_feedback исправь указанный конфликт, сохрани остальные
 корректные решения; не повторяй тот же конфликт.
 """.strip()
 
@@ -349,6 +363,8 @@ def inspect_project(folder, minutes=0, window=None):
                     chunk['_photo_caption'] = caption
         else:
             chunk['media_kind'] = 'ai_video'
+    # Protected scenes of the styleguide (cold open, drawn register, locked frames) are fixed here, in episode time.
+    mark_protected(normalized, offset)
     audios = sorted(p for p in root.glob("*") if p.suffix.lower() in {".mp3", ".wav", ".m4a", ".flac"})
     if len(audios) != 1:
         raise ValueError("В корне проекта нужна одна исходная озвучка MP3/WAV/M4A/FLAC")
@@ -362,7 +378,7 @@ def inspect_project(folder, minutes=0, window=None):
             "duration": duration, "full_duration": montage["audioDuration"], "chunks": normalized,
             "words": timed, "language": language.split("-")[0].lower(), "window": window_info,
             "theme": str(montage.get("theme", "")), "chapters": montage.get("chapters", []),
-            "music_energy": music, "chapter_summaries": summaries}
+            "music_energy": music, "chapter_summaries": summaries, "protected": protected_summary(normalized, offset)}
 
 
 def import_media(info, scene_dir, progress, cancel=None):
@@ -418,7 +434,16 @@ def import_media(info, scene_dir, progress, cancel=None):
                          "chapter_summaries": info.get("chapter_summaries", {})}}
 
 
+def ensure_protected(session):
+    """Sessions imported before protected scenes existed get them from the stored intent, reason and timing."""
+    source = session["varagent"]
+    if needs_marking(source["base_chunks"]):
+        mark_protected(source["base_chunks"], (source.get("window") or {}).get("start", 0))
+    return protected_summary(source["base_chunks"], (source.get("window") or {}).get("start", 0))
+
+
 def director_brief(session):
+    ensure_protected(session)
     source = session["varagent"]
     return build_brief(source["base_chunks"], source["words"], source.get("music_energy", []), session.get("episode"),
                        (source.get("window") or {}).get("start", 0), source.get("chapter_summaries"))
@@ -555,6 +580,7 @@ def apply_motion_plan(session, plan, cancel=None, dry_run=False, check=None):
     if any(len(plan[k]) > 2000 or any(not isinstance(r, dict) for r in plan[k]) for k in [*tracks, "still_treatments"]):
         raise ValueError("План моушна: максимум 2000 объектов на дорожку")
     episode = normalize_episode(plan.get("episode"), session.get("episode"))
+    ensure_protected(session)
     chunks = copy.deepcopy(session["varagent"]["base_chunks"])
     words = session["varagent"]["words"]
     downloads = Path(session["scene_dir"]) / "downloads"

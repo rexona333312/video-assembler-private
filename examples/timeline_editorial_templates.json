@@ -88,7 +88,7 @@
       "renderer": "remotion",
       "params": {
         "color": "#ffffff",
-        "font_family": "coolvetica",
+        "font_family": "display",
         "position": "center",
         "marker_delay_frames": 9,
         "marker_frames": 33
@@ -109,7 +109,7 @@
       "renderer": "remotion",
       "params": {
         "color": "#ffffff",
-        "font_family": "coolvetica",
+        "font_family": "display",
         "position": "center"
       },
       "text": "was the size really the point?",
@@ -128,7 +128,7 @@
       "renderer": "remotion",
       "params": {
         "color": "#ffffff",
-        "font_family": "coolvetica",
+        "font_family": "display",
         "position": "center"
       },
       "text": "the evidence changed everything",

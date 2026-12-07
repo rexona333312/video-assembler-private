@@ -1,11 +1,11 @@
 import React from 'react';
 import {AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig} from 'remotion';
-import {fitFont, useCoolvetica} from './Fonts';
+import {DISPLAY_SCALE, FONT, fitFont, useChannelFonts} from './Fonts';
 import {seedOf, vary} from './Theme';
 import {EASE_OUT, EASE_PEN, clamp, clamp01} from './TextKit';
 
 // Title card over footage: the picture sinks into a vignette and goes soft, one or two lines are
-// written in italics, and the key word is typed underneath in large typewriter capitals.
+// written on (IBM Plex Sans), and the key word is struck underneath in large display capitals (Barlow Condensed).
 //
 // cue.text            the key word (set large)
 // cue.params.lines    the small lines above it (array, or one string with line breaks)
@@ -13,7 +13,7 @@ import {EASE_OUT, EASE_PEN, clamp, clamp01} from './TextKit';
 export const TITLE_TEXT = ['title_card'];
 
 export const TitleCard = ({cue}) => {
-  useCoolvetica();
+  useChannelFonts();
   const frame = useCurrentFrame();
   const {width, fps} = useVideoConfig();
   const k = width / 1920, tempo = fps / 30;
@@ -22,8 +22,8 @@ export const TitleCard = ({cue}) => {
   const seed = p.seed ?? seedOf(cue.template + cue.text);
   const word = cue.text.toUpperCase();
   const lines = (Array.isArray(p.lines) ? p.lines : String(p.lines ?? p.subtitle ?? '').split('\n')).filter(Boolean);
-  const wordSize = fitFont(word, p.font_size ?? 190, 1500, 'special elite') * k;
-  const lineSize = Math.min(wordSize * 0.42, 76 * k);
+  const wordSize = fitFont(word, (p.font_size ?? 190) * DISPLAY_SCALE, 1500, 'display') * k;
+  const lineSize = Math.min(wordSize * 0.36, 64 * k);
   const linesStart = p.lines_start ?? 6 * tempo, lineFrames = 16 * tempo, lineGap = 9 * tempo;
   const wordStart = p.word_start ?? linesStart + lines.length * lineGap + 8 * tempo;
   const letters = Array.from(word);
@@ -42,14 +42,14 @@ export const TitleCard = ({cue}) => {
         // Written, not faded: a soft edge travels along the line the way a pen would.
         const write = EASE_PEN(clamp01((frame - linesStart - i * lineGap) / lineFrames));
         const edge = -8 + 116 * write;
-        return <div key={i} style={{fontFamily: '"libre baskerville"', fontStyle: 'italic', fontSize: lineSize, lineHeight: 1.22,
+        return <div key={i} style={{fontFamily: FONT.ui, fontWeight: 400, fontSize: lineSize, lineHeight: 1.24,
           whiteSpace: 'nowrap', marginLeft: `${i * 1.5 - 0.5}em`, padding: '0 .2em',
           WebkitMaskImage: `linear-gradient(90deg, #000 ${edge - 7}%, transparent ${edge + 1}%)`,
           maskImage: `linear-gradient(90deg, #000 ${edge - 7}%, transparent ${edge + 1}%)`,
           transform: `translateY(${(1 - write) * 6 * k}px)`}}>{line}</div>;
       })}
-      <div style={{fontFamily: '"special elite"', fontSize: wordSize, lineHeight: 1.05, whiteSpace: 'nowrap',
-        marginTop: lines.length ? '0.14em' : 0, letterSpacing: '0.02em'}}>
+      <div style={{fontFamily: FONT.display, fontWeight: 700, fontSize: wordSize, lineHeight: 1.02, whiteSpace: 'nowrap',
+        marginTop: lines.length ? '0.1em' : 0, letterSpacing: '0.02em'}}>
         {letters.map((char, i) => {
           const struck = wordStart + (letters.length < 2 ? 0 : typeFrames * i / (letters.length - 1));
           const age = clamp01((frame - struck) / (3 * tempo));

@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig} from 'remotion';
-import {fitFont, useCoolvetica} from './Fonts';
+import {DISPLAY_SCALE, FONT, fitFont, useChannelFonts} from './Fonts';
 import {pick, seedOf, useTheme} from './Theme';
 import {EASE_OUT, Marked, QUIET_STYLES, clamp, clamp01, measureText, restOpacity, strokeProgress} from './TextKit';
 
@@ -29,7 +29,7 @@ export const CurvedGrid = () => {
 const SHADOW = '0 2px 3px rgba(0,0,0,.7), 0 6px 26px rgba(0,0,0,.55)';
 
 export const NarrativeText = ({cue}) => {
-  useCoolvetica();
+  useChannelFonts();
   const theme = useTheme();
   const frame = useCurrentFrame();
   const {width, fps} = useVideoConfig();
@@ -37,8 +37,8 @@ export const NarrativeText = ({cue}) => {
   const impact = cue.template === 'impact_typewriter';
   const selective = cue.template === 'selective_marker';
   const text = impact ? cue.text.toUpperCase() : cue.text.toLowerCase();
-  const preferred = impact ? 230 : (cue.params.font_size ?? 76);
-  const fontSize = (impact ? fitFont(text, preferred, 1540) : preferred) * k;
+  const preferred = impact ? 230 : (cue.params.font_size ?? 76) * DISPLAY_SCALE;
+  const fontSize = (impact ? fitFont(text, preferred, 1540, 'display') : preferred) * k;
   const words = cue.speech_words ?? [];
   let typed = 0, letters = 0, punch = 0;
   const spans = words.map((word, index) => {
@@ -108,8 +108,8 @@ export const NarrativeText = ({cue}) => {
       <AbsoluteFill style={{opacity: .25 + .55 * heat,
         background: 'radial-gradient(ellipse at center, rgba(40,0,2,0) 30%, rgba(40,0,2,.78) 100%)'}} />
     </>}
-    <div style={{position: 'relative', width: impact ? '86%' : '80%', textAlign: 'center', fontFamily: 'coolvetica',
-      fontSize, color: '#fff', letterSpacing: impact ? '0.012em' : '0.008em',
+    <div style={{position: 'relative', width: impact ? '86%' : '80%', textAlign: 'center', fontFamily: FONT.display,
+      fontWeight: impact ? 700 : 600, fontSize, color: '#fff', letterSpacing: impact ? '0.02em' : '0.012em',
       lineHeight: selective ? 1.6 : impact ? 1.1 : 1.3, textWrap: 'balance', opacity: selective ? appear : 1,
       transform: impact ? `scale(${1 + 0.035 * punch})` : selective ? `translateY(${(1 - appear) * 14 * k}px)` : undefined,
       textShadow: impact ? '0 4px 0 rgba(60,0,3,.55), 0 10px 30px rgba(0,0,0,.6)' : SHADOW}}>

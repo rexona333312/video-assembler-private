@@ -392,7 +392,7 @@
       "renderer": "remotion",
       "params": {
         "color": "#ffffff",
-        "font_family": "coolvetica",
+        "font_family": "display",
         "position": "center"
       },
       "text": "new technology",
@@ -423,7 +423,7 @@
       "renderer": "remotion",
       "params": {
         "color": "#ffffff",
-        "font_family": "coolvetica",
+        "font_family": "display",
         "position": "center"
       },
       "text": "as if something beneath it was displacing it",
@@ -484,7 +484,7 @@
       "renderer": "remotion",
       "params": {
         "color": "#ffffff",
-        "font_family": "coolvetica",
+        "font_family": "display",
         "position": "center"
       },
       "text": "the decision changes what happens next",
@@ -549,7 +549,7 @@
           ]
         ],
         "color": "#ffffff",
-        "font_family": "coolvetica",
+        "font_family": "display",
         "position": "center",
         "marker_delay_frames": 9,
         "marker_frames": 33

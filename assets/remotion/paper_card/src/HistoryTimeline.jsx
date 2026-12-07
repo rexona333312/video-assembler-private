@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, Img, staticFile, useCurrentFrame, useVideoConfig, interpolate, Easing} from 'remotion';
-import {useCoolvetica} from './Fonts';
+import {FONT, useChannelFonts} from './Fonts';
 import {EASE_OUT, LabelBar, PRINT_SHADOW, clamp01} from './TextKit';
 import {Exit, useTheme, VintageBackdrop} from './Theme';
 
@@ -40,7 +40,7 @@ const Events = ({events, scrollFrames = 60}) => {
   // The playhead reaches every event at an even pace over `scrollFrames`.
   const head = interpolate(frame, [10 * tempo, 10 * tempo + scrollFrames], [0, 1], {...opts, easing: Easing.inOut(Easing.sin)});
   const step = Math.max(1, Math.ceil(span / 12));
-  return <AbsoluteFill style={{backgroundColor: theme.surface, overflow: 'hidden', fontFamily: 'coolvetica', color: ink}}>
+  return <AbsoluteFill style={{backgroundColor: theme.surface, overflow: 'hidden', fontFamily: FONT.mono, fontWeight: 500, color: ink}}>
     <Surface life={life} />
     <Exit to="down">
       <div style={{position: 'absolute', left, top: axis, width: right - left, height: 4 * k, background: ink,
@@ -63,8 +63,8 @@ const Events = ({events, scrollFrames = 60}) => {
           <div style={{position: 'absolute', left: x - 260 * k, width: 520 * k, textAlign: 'center',
             [above ? 'bottom' : 'top']: above ? height - axis + 108 * k : axis + 108 * k,
             opacity: clamp01(pop * 2), transform: `translateY(${(above ? 1 : -1) * (1 - pop) * 26 * k}px)`}}>
-            <div style={{fontSize: 92 * k, lineHeight: 1}}>{event.year}</div>
-            <div style={{marginTop: 14 * k, fontSize: 36 * k, lineHeight: 1.1, transform: `rotate(${i % 2 ? 1 : -1}deg)`}}>
+            <div style={{fontSize: 84 * k, lineHeight: 1, letterSpacing: '-0.02em'}}>{event.year}</div>
+            <div style={{marginTop: 14 * k, fontFamily: FONT.ui, fontWeight: 500, fontSize: 32 * k, lineHeight: 1.15, transform: `rotate(${i % 2 ? 1 : -1}deg)`}}>
               <LabelBar frame={frame} start={start + 5 * tempo} tempo={tempo}>{String(event.label ?? '').toLowerCase()}</LabelBar>
             </div>
           </div>
@@ -75,7 +75,7 @@ const Events = ({events, scrollFrames = 60}) => {
 };
 
 export const HistoryTimeline = props => {
-  useCoolvetica();
+  useChannelFonts();
   if (Array.isArray(props.events) && props.events.length) return <Events {...props} />;
   return <Ruler {...props} />;
 };
@@ -98,7 +98,7 @@ const Ruler = ({picture, pictureWidth, pictureHeight, year, fromYear, label, scr
     const spacing = height / 5.2, axis = width * .2, centre = height / 2;
     const [printWidth, printHeight, cover] = printSize(pictureWidth, pictureHeight, width * .5, height * .6, edge);
     const printLeft = width * .36 + (width * .56 - printWidth) / 2;
-    return <AbsoluteFill style={{backgroundColor: theme.surface, overflow: 'hidden', fontFamily: 'coolvetica'}}>
+    return <AbsoluteFill style={{backgroundColor: theme.surface, overflow: 'hidden', fontFamily: FONT.mono, fontWeight: 500}}>
       <Surface life={life} />
       <div style={{position: 'absolute', left: axis, top: 0, width: 4 * k, height: '100%', background: ink}} />
       {years.map(y => {
@@ -121,7 +121,7 @@ const Ruler = ({picture, pictureWidth, pictureHeight, year, fromYear, label, scr
         <Print picture={picture} left={printLeft} top={height * .12 + (height * .6 - printHeight) / 2} width={printWidth} height={printHeight}
           edge={edge} reveal={reveal} life={life} k={k} theme={theme} cover={cover} />
         <div style={{position: 'absolute', top: height * .8, left: width * .36, width: width * .56, textAlign: 'center',
-          fontSize: width * .027, lineHeight: 1.1, transform: 'rotate(-1.2deg)'}}>
+          fontFamily: FONT.ui, fontWeight: 500, fontSize: width * .024, lineHeight: 1.15, transform: 'rotate(-1.2deg)'}}>
           <LabelBar frame={frame} start={scrollFrames + 10 * tempo} tempo={tempo}>{label.toLowerCase()}</LabelBar>
         </div>
       </Exit>
@@ -130,7 +130,7 @@ const Ruler = ({picture, pictureWidth, pictureHeight, year, fromYear, label, scr
 
   const spacing = width / 7, axis = height * .69;
   const [printWidth, printHeight, cover] = printSize(pictureWidth, pictureHeight, width * .46, height * .45, edge);
-  return <AbsoluteFill style={{backgroundColor: theme.surface, overflow: 'hidden', fontFamily: 'coolvetica'}}>
+  return <AbsoluteFill style={{backgroundColor: theme.surface, overflow: 'hidden', fontFamily: FONT.mono, fontWeight: 500}}>
     <Surface life={life} />
     <div style={{position: 'absolute', top: axis, width: '100%', height: 4 * k, background: ink}} />
     {years.map(y => {
@@ -154,7 +154,7 @@ const Ruler = ({picture, pictureWidth, pictureHeight, year, fromYear, label, scr
       <Print picture={picture} left={(width - printWidth) / 2} top={height * .07 + (height * .45 - printHeight) / 2} width={printWidth} height={printHeight}
         edge={edge} reveal={reveal} life={life} k={k} theme={theme} cover={cover} />
       <div style={{position: 'absolute', top: height * .565, left: 0, right: 0, textAlign: 'center',
-        fontSize: width * .027, lineHeight: 1.1, transform: 'rotate(-1.2deg)'}}>
+        fontFamily: FONT.ui, fontWeight: 500, fontSize: width * .024, lineHeight: 1.15, transform: 'rotate(-1.2deg)'}}>
         <LabelBar frame={frame} start={scrollFrames + 10 * tempo} tempo={tempo}>{label.toLowerCase()}</LabelBar>
       </div>
     </Exit>

@@ -5,9 +5,12 @@ Rules (each violation names the rule, the scene and what to change):
   cooldown    — one module again within COOLDOWN scenes;
   limit       — per-episode limits (one photo carousel, few archive cards, …);
   plane       — more than two overlays over AI footage in a row without air or a full-screen switch;
-  air         — less than MIN_AIR of the running time free of active motion graphics;
+  air         — less than the air floor of the running time free of active motion graphics (air_floor: 65 % for the
+                documentary passports of VarAgent, 33 % for passports written before that calibration);
   hook        — the opening breaks the episode's hook style;
-  redundancy  — on-screen text repeats the narration instead of 2–5 anchor words (Mayer's redundancy principle).
+  redundancy  — on-screen text repeats the narration instead of 2–5 anchor words (Mayer's redundancy principle);
+  protected   — graphics on a protected scene of the styleguide (cold_open, illustrated_moment, locked_frame; see
+                protected_scenes.py). Strict mode refuses the plan; the auto-fix takes the graphics off.
 
 Two shares are measured separately (union of intervals, no double counting):
   motion graphics — text overlays, cards (archive prints), maps, charts, timelines, carousels, documentary modules;
@@ -18,11 +21,15 @@ Density over the episode target by more than DENSITY_TOLERANCE points is a warni
 import copy
 import re
 
-from episode_style import (ENERGIES, HOOK_SECONDS, HOOK_STYLES, MODULES, module_of, normalize_episode)
+from episode_style import (COLD_OPEN_SECONDS, ENERGIES, HOOK_SECONDS, HOOK_STYLES, LEGACY_DENSITY_MIN, MODULES, module_of,
+                           normalize_episode)
+from protected_scenes import cold_open_accent
 from still_treatment import TREATMENT_MODULE, plan_treatments
 
 COOLDOWN = 3          # the same module needs at least 3 other scenes in between
-MIN_AIR = .33         # share of the running time without any graphics
+DOC_MIN_AIR = .65     # documentary mode: clean footage + clean real photos without overlays
+LEGACY_MIN_AIR = .33  # passports from before the documentary calibration (density targets 35–55 %)
+MIN_AIR = LEGACY_MIN_AIR
 MAX_OVERLAY_RUN = 2   # overlays over AI footage in a row
 MAX_TEXT_WORDS = 5
 COPY_RUN = 7          # this many narration words in a row inside scene text is a copied sentence
@@ -38,6 +45,15 @@ _SCENE_TEXT_KEYS = ("text", "statement", "heading", "title", "description", "cap
 def archive_limit(total_seconds):
     """Archive cards per episode: one per started ~2.5 minutes, at least one."""
     return max(1, round(total_seconds / 150))
+
+
+def documentary_mode(episode):
+    """A VarAgent documentary passport (hook style chosen, density target below the old 35–55 % band)."""
+    return bool(episode.get("hook_style")) and episode["density_target"] < LEGACY_DENSITY_MIN
+
+
+def air_floor(episode):
+    return DOC_MIN_AIR if documentary_mode(normalize_episode(episode)) else LEGACY_MIN_AIR
 
 
 LIMITS = {"photo_carousel": lambda total: 1, "evidence_board": lambda total: max(1, round(total / 300)),
@@ -162,6 +178,44 @@ def _planes(chunks, text_cues, treatments):
     return result
 
 
+_REASON_RU = {"cold_open": "холодное открытие (0:00–0:%02d)" % COLD_OPEN_SECONDS,
+              "illustrated_moment": "рисованный момент", "locked_frame": "неподвижный кадр / призыв к подписке"}
+
+
+def _protected_violations(chunks, text_cues):
+    """Graphics on protected scenes: templates, presented photos (anything but full_bleed) and text cues.
+    A cold open may keep one marker that the plan allowed explicitly (params.cold_open_accent: true)."""
+    found, accents = [], 0
+    for index, chunk in enumerate(chunks):
+        reason = chunk.get("protected_reason")
+        if not reason:
+            continue
+        what = chunk.get("template") if _active_template(chunk) else None
+        treatment = chunk.get("params", {}).get("still_treatment")
+        if not what and treatment and treatment != "full_bleed":
+            what = treatment
+        if what:
+            found.append({"rule": "protected", "chunk_id": index, "reason": reason, "message":
+                          f"сцена {index}: {_REASON_RU[reason]} защищена стайлгайдом — без {what}; оставь чистый кадр"})
+    for number, cue in enumerate(text_cues):
+        hit = [i for i, c in enumerate(chunks) if c.get("protected_reason")
+               and min(cue.get("end", 0), c["end"]) - max(cue.get("start", 0), c["start"]) > .05]
+        if cue.get("chunk_index") in [i for i, c in enumerate(chunks) if c.get("protected_reason")]:
+            hit = sorted(set(hit) | {cue["chunk_index"]})
+        if not hit:
+            continue
+        reasons = {chunks[i]["protected_reason"] for i in hit}
+        if reasons == {"cold_open"} and cold_open_accent(cue) and accents == 0:
+            accents += 1
+            continue
+        reason = next(r for r in ("illustrated_moment", "locked_frame", "cold_open") if r in reasons)
+        found.append({"rule": "protected", "chunk_id": hit[0], "text_cue": number, "reason": reason, "message":
+                      f"текст «{str(cue.get('text'))[:40]}» на сцене {hit[0]}: {_REASON_RU[reason]} — без текстовых "
+                      f"вставок" + (" (в cold_open — максимум один маркер с params.cold_open_accent:true)"
+                                    if reason == "cold_open" else "")})
+    return found
+
+
 def check_plan(chunks, text_cues=(), episode=None, words=(), window_start=0.0):
     """Report of every rule violation; empty `violations` means the plan may be applied as is."""
     episode = normalize_episode(episode)
@@ -186,7 +240,8 @@ def check_plan(chunks, text_cues=(), episode=None, words=(), window_start=0.0):
     last = {}
     for use in uses:
         previous = last.get(use["module"])
-        if previous is not None and use["index"] - previous["index"] <= COOLDOWN:
+        # Only the plan's own decisions repeat a module; automatic photo treatments rotate on their own.
+        if previous is not None and use["explicit"] and use["index"] - previous["index"] <= COOLDOWN:
             add("cooldown", f"сцена {use['index']}: {use['module']} повторяется через {use['index'] - previous['index'] - 1} "
                             f"сцен(ы) после сцены {previous['index']}; нужно минимум {COOLDOWN}", use,
                 previous=previous["index"])
@@ -212,9 +267,11 @@ def check_plan(chunks, text_cues=(), episode=None, words=(), window_start=0.0):
     # A clean photo under a text overlay is counted once, as graphics.
     clean_photo = sum(b - a for a, b in _minus(photo_windows(chunks, treatments), windows))
     air = 1 - graphics / total if total else 1
-    if air < MIN_AIR - 1e-9:
-        violations.append({"rule": "air", "message": f"воздух {air:.0%} < {MIN_AIR:.0%}: слишком мало хронометража без "
-                                                     f"моушн-графики (чистые фото в воздух входят)"})
+    floor = air_floor(episode)
+    if air < floor - 1e-9:
+        violations.append({"rule": "air", "message": f"воздух {air:.0%} < {floor:.0%}: слишком мало хронометража без "
+                                                     f"моушн-графики (чистое видео и чистые реальные фото без оверлеев)"})
+    violations += _protected_violations(chunks, text_cues)
     hook_report = None
     if window_start <= 1e-6 and total and episode["hook_style"]:
         hook = HOOK_STYLES[episode["hook_style"]]
@@ -228,9 +285,11 @@ def check_plan(chunks, text_cues=(), episode=None, words=(), window_start=0.0):
         if share > hook["graphics_max"] + 1e-9:
             violations.append({"rule": "hook", "message": f"зацепка {episode['hook_style']}: графика {share:.0%} первых {end:.0f} с "
                                                           f"при пределе {hook['graphics_max']:.0%}"})
-        opening = [u for u in uses if chunks[u["index"]]["start"] < min(end, 15)]
+        # The cold open is protected: the hook's own devices are expected in the 15 seconds right after it.
+        reach = COLD_OPEN_SECONDS + 15
+        opening = [u for u in uses if chunks[u["index"]]["start"] < min(end, reach)]
         if episode["hook_style"] != "cold_clean_cinema" and not any(u["module"] in hook["modules"] for u in opening):
-            warnings.append(f"зацепка {episode['hook_style']}: в первые 15 с нет её приёмов ({', '.join(hook['modules'])})")
+            warnings.append(f"зацепка {episode['hook_style']}: до {reach} с нет её приёмов ({', '.join(hook['modules'])})")
     narration = _words(" ".join(w.get("word", "") for w in words or ()))
     sequences = {tuple(narration[i:i + COPY_RUN]) for i in range(max(0, len(narration) - COPY_RUN + 1))}
     for number, cue in enumerate(text_cues):
@@ -254,7 +313,9 @@ def check_plan(chunks, text_cues=(), episode=None, words=(), window_start=0.0):
     motion = round(graphics / total * 100, 1) if total else 0
     photo = round(clean_photo / total * 100, 1) if total else 0
     return {"ok": not violations, "violations": violations, "warnings": warnings,
-            "air_percent": round(air * 100, 1), "graphics_percent": motion,
+            "air_percent": round(air * 100, 1), "min_air_percent": round(floor * 100), "graphics_percent": motion,
+            "protected": {name: [i for i, c in enumerate(chunks) if c.get("protected_reason") == name]
+                          for name in ("cold_open", "illustrated_moment", "locked_frame")},
             "motion_graphics_percent": motion, "clean_photo_percent": photo,
             "clean_footage_percent": round(max(0., 100 - motion - photo), 1), "density_gap": density_gap,
             "density_target": episode["density_target"], "hook": hook_report, "planes": planes,
@@ -264,7 +325,7 @@ def check_plan(chunks, text_cues=(), episode=None, words=(), window_start=0.0):
 
 def format_report(report):
     lines = [f"Проверка плана: {'OK' if report['ok'] else str(len(report['violations'])) + ' нарушений'}; "
-             f"воздух {report['air_percent']}%; моушн-графика {report['motion_graphics_percent']}% "
+             f"воздух {report['air_percent']}% (минимум {report.get('min_air_percent', 33)}%); моушн-графика {report['motion_graphics_percent']}% "
              f"(цель {report['density_target']}%); чистые фото {report['clean_photo_percent']}%; "
              f"чистое видео {report['clean_footage_percent']}%"]
     lines += [f"  [{v['rule']}] {v['message']}" for v in report["violations"]]
@@ -332,13 +393,26 @@ def fix_plan(chunks, text_cues, base_chunks, episode=None, words=(), window_star
             else:
                 clear_scene(ref, "density")
             continue
-        # Hard content rules first, the overall air last: removing a wrong module may already restore the air.
-        order = ("module", "redundancy", "limit", "cooldown", "plane", "hook", "air")
+        # Protected scenes first, then hard content rules, the overall air last: removing a wrong module may
+        # already restore the air.
+        order = ("protected", "module", "redundancy", "limit", "cooldown", "plane", "hook", "air")
         violation = min(report["violations"], key=lambda v: order.index(v["rule"]))
         rule = violation["rule"]
+        if rule == "protected":
+            if "text_cue" in violation:
+                drop_cue(violation["text_cue"], f"protected:{violation['reason']}")
+            else:
+                clear_scene(violation["chunk_id"], f"protected:{violation['reason']}")
+            continue
         if rule in ("module", "cooldown", "limit", "redundancy"):
             if "text_cue" in violation:
                 drop_cue(violation["text_cue"], rule)
+            elif not chunks[violation["chunk_id"]].get("template") and chunks[violation["chunk_id"]]["type"] == "photo" \
+                    and chunks[violation["chunk_id"]] == base_chunks[violation["chunk_id"]]:
+                # Nothing of the plan is left on this photo: its automatic treatment goes, the photo shows full-bleed.
+                chunk = chunks[violation["chunk_id"]]
+                chunk["params"] = {**chunk.get("params", {}), "still_treatment": "full_bleed"}
+                fixes.append({"chunk_id": violation["chunk_id"], "changed": "→full_bleed", "why": rule})
             elif rule == "limit" and chunks[violation["chunk_id"]].get("params", {}).get("still_treatment") == "archive_card":
                 chunk = chunks[violation["chunk_id"]]
                 chunk["params"] = {**chunk["params"], "still_treatment": "dark_mat"}

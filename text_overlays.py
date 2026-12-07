@@ -160,7 +160,7 @@ def normalize_text_cues(raw, total_duration, chunks=None, word_timestamps=None):
         if template in EDITORIAL_TEXT or template == "selective_marker":
             if last - first < 42:
                 raise ValueError(f"{cue_id}: для {template} нужно минимум 1,4 секунды")
-            params = {**params, "color": "#ffffff", "font_family": "coolvetica", "position": "center"}
+            params = {**params, "color": "#ffffff", "font_family": "display", "position": "center"}
             if template in ("marker_highlight", "selective_marker"):
                 delay, sweep = marker_window(last - first)
                 params.update(marker_delay_frames=delay, marker_frames=sweep)
@@ -178,7 +178,7 @@ def normalize_text_cues(raw, total_duration, chunks=None, word_timestamps=None):
                 last = round(float(chunks[chunk_index]["end"]) * FPS)
         timed_words = None
         if template in SPEECH_TEXT or (template == "fracture_words" and ("word_range" in item or "speech_words" in item)):
-            params = {**params, "color": "#ffffff", "font_family": "coolvetica", "position": "center"}
+            params = {**params, "color": "#ffffff", "font_family": "display", "position": "center"}
             timed_words = speech_words({**item, "template": template}, value, first, last, word_timestamps)
         audio = item.get("audio", True)
         if not isinstance(audio, bool):

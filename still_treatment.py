@@ -110,6 +110,10 @@ def plan_treatments(chunks, seed, banned=(), is_still=None, archive_limit=None):
         if (chunk.get("media_kind") or "real_photo") != "real_photo":
             result[index] = "full_bleed"
             continue
+        # A protected scene of the styleguide (cold open, drawn register, locked frame) keeps its picture clean.
+        if chunk.get("protected_reason") and not chunk.get("params", {}).get("still_treatment"):
+            result[index] = "full_bleed"
+            continue
         limit_hit = archive_limit is not None and archives >= archive_limit
         treatment = choose_real_photo(chunk, seed, previous, archive_used_recently=index - archive_at < 4 or limit_hit,
                                       banned=banned)

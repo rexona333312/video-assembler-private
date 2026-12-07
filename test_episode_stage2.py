@@ -53,7 +53,7 @@ class PassportTests(unittest.TestCase):
             p = next_passport(None, seed)
             with self.subTest(seed=seed):
                 self.assertTrue(7 <= len(p["allowed_modules"]) <= 10)
-                self.assertTrue(35 <= p["density_target"] <= 55)
+                self.assertTrue(18 <= p["density_target"] <= 28)  # Stage 4: documentary range of VarAgent
                 self.assertFalse(set(p["allowed_modules"]) & set(p["banned_modules"]))
                 self.assertTrue(1 <= len(p["banned_modules"]) <= 2 and set(p["banned_modules"]) <= set(BANNABLE))
                 self.assertGreaterEqual(sum(MODULES[m]["kind"] == "text" for m in p["allowed_modules"]), 2)
@@ -223,8 +223,9 @@ class ApplyPlanTests(unittest.TestCase):
                        "veinticinco veintiseis veintisiete veintiocho veintinueve treinta treintaiuno treintaidos "
                        "treintaitres treintaicuatro treintaicinco treintaiseis treintaisiete treintaiocho", step=.4)
         return {"scene_dir": tempfile.mkdtemp(), "audio_duration": 16, "chunks": copy.deepcopy(chunks), "assets": {},
-                "varagent": {"base_chunks": chunks, "words": spoken, "theme": "", "chapters": []}, "language": "es",
-                "cancel": threading.Event(), "episode": episode}
+                # A window after the 25-second cold open: these scenes are not protected.
+                "varagent": {"base_chunks": chunks, "words": spoken, "theme": "", "chapters": [], "window": {"start": 100}},
+                "language": "es", "cancel": threading.Event(), "episode": episode}
 
     def plan(self, energy):
         rows = [{"chunk_id": i, "template": t, "text": "dos palabras", "start": i * 4 + 1, "end": i * 4 + 3,

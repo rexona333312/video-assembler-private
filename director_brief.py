@@ -5,7 +5,9 @@ Everything here is derived from the project files; nothing is a fixed number tak
 import json
 from pathlib import Path
 
-from episode_style import ENERGIES, HOOK_SECONDS, HOOK_STYLES, normalize_episode
+from episode_style import COLD_OPEN_SECONDS, DOC_DENSITY_RANGE, ENERGIES, HOOK_SECONDS, HOOK_STYLES, normalize_episode
+from plan_rules import air_floor
+from protected_scenes import protected_summary
 
 PAUSE_SECONDS = .6
 _LEVEL = {"low": 0.25, "mid": 0.55, "medium": 0.55, "high": 0.9}
@@ -107,7 +109,7 @@ def build_brief(chunks, words, music=(), episode=None, window_start=0.0, summari
         mid = (chapter["start"] + chapter["end"]) / 2
         level = energy_at(music, mid)
         band = "low" if level is not None and level < .4 else "high" if level is not None and level >= .75 else "mid"
-        share = round(max(15, min(70, target * _WAVE[band])))
+        share = round(max(10, min(35, target * _WAVE[band])))
         acts.append({**chapter, "summary": (summaries or {}).get(chapter["id"], "")[:300],
                      "music_energy": None if level is None else round(level, 2),
                      "graphics_share_percent": share,
@@ -123,13 +125,21 @@ def build_brief(chunks, words, music=(), episode=None, window_start=0.0, summari
     hook = None
     if window_start <= 1e-6 and episode["hook_style"]:
         hook = {"style": episode["hook_style"], "start": 0, "end": round(min(total, HOOK_SECONDS), 3),
-                "rule": HOOK_STYLES[episode["hook_style"]]["description"],
+                "cold_open_end": COLD_OPEN_SECONDS,
+                "rule": HOOK_STYLES[episode["hook_style"]]["description"] +
+                        f"; первые {COLD_OPEN_SECONDS} с — cold open (обложка оживает), приёмы зацепки — после него",
                 "max_graphics_percent": round(HOOK_STYLES[episode["hook_style"]]["graphics_max"] * 100)}
     return {"chapters": acts, "music_energy": music, "scene_energy_curve": scene_curve,
             "pauses": pauses(words), "hook": hook,
-            "density": {"target_percent": target, "min_air_percent": 33,
+            "protected_scenes": protected_summary(chunks, window_start),
+            "density": {"target_percent": target, "min_air_percent": round(air_floor(episode) * 100),
+                        "documentary_range_percent": list(DOC_DENSITY_RANGE),
                         "measurement": "объединение интервалов моушн-графики (шаблоны, карточки, карты, текст) без "
-                                       "двойного счёта; чистое реальное фото (full_bleed/dark_mat/editorial_frame без "
-                                       "надписей) — смена плоскости, а не графика, и входит в воздух",
+                                       "двойного счёта; воздух — чистое видео и чистые реальные фото "
+                                       "(full_bleed/dark_mat/editorial_frame без надписей)",
+                        "surgical": "видеоряд VarAgent уже динамичный (смена миров, планов, мультишоты): графика только "
+                                    "там, где без неё зритель не поймёт — карта, разбор реального фото (photo_dissection), "
+                                    "сравнение (split_compare), дата/таймлайн или одна точечная цифра/факт; не на каждую "
+                                    "вторую сцену, между вставками — несколько сцен чистого видео",
                         "wave": "доля графики меняется по главам вместе с энергией (graphics_share_percent)"},
             "energies": list(ENERGIES)}

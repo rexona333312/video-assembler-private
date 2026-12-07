@@ -1,6 +1,6 @@
 import React, {useEffect, useState} from 'react';
 import {AbsoluteFill, Img, staticFile, interpolate, Easing, useCurrentFrame, useVideoConfig, delayRender, continueRender} from 'remotion';
-import {useCoolvetica} from './Fonts';
+import {FONT, useChannelFonts} from './Fonts';
 import {EASE_OUT, PRINT_SHADOW} from './TextKit';
 import {useExit, VintageBackdrop} from './Theme';
 
@@ -35,7 +35,7 @@ export const fitBox = (ratio, maxWidth, maxHeight) => !ratio ? [maxWidth, maxHei
   : ratio > maxWidth / maxHeight ? [maxWidth, maxWidth / ratio] : [maxHeight * ratio, maxHeight];
 
 export const PhotoCarousel = props => {
-  useCoolvetica();
+  useChannelFonts();
   const frame = useCurrentFrame() + props.frameOffset;
   const {width, height, durationInFrames} = useVideoConfig();
   const leaving = useExit();
@@ -43,7 +43,7 @@ export const PhotoCarousel = props => {
   if(props.style==='board'){
     const count=props.starts.length,columns=count<=3?count:3,rows=Math.ceil(count/columns);
     const cw=Math.min(650,(width-220)/columns-36),ch=rows===1?560:365;
-    return <AbsoluteFill style={{background:'#191d20',fontFamily:'coolvetica',overflow:'hidden'}}>
+    return <AbsoluteFill style={{background:'#191d20',fontFamily:FONT.ui,fontWeight:500,overflow:'hidden'}}>
       <VintageBackdrop />
       {props.starts.map((s,i)=>{
         const a=interpolate(frame,[s,s+18],[0,1],{extrapolateLeft:'clamp',extrapolateRight:'clamp',easing:EASE_OUT});
@@ -53,7 +53,7 @@ export const PhotoCarousel = props => {
         return <div key={i} style={{position:'absolute',left:(width-colsInRow*(cw+36))/2+(i%columns)*(cw+36),top:(height-rows*(ch+68))/2+row*(ch+68),width:cw,opacity:Math.min(1,a*2.5)*(1-Math.min(1,leaving*1.4)),transform:`translateY(${-60*(1-a)+(120+i*40)*leaving}px) rotate(${tilt+(i%2?9:-9)*leaving}deg) scale(${1.12-.12*a})`}}>
           <div style={{position:'absolute',left:'50%',top:(ch-ph-28)/2-16,width:120,height:34,marginLeft:-60,background:'rgba(226,214,180,.82)',transform:`rotate(${i%2?-3:2.5}deg)`,boxShadow:'0 2px 4px #0005',zIndex:1}}/>
           <div style={{height:ch,display:'flex',alignItems:'center',justifyContent:'center'}}><div style={{width:pw+28,height:ph+28,border:'14px solid #eee9df',boxSizing:'border-box',background:'#eee9df',boxShadow:`0 ${4+26*(1-a)}px ${12+50*(1-a)}px #0009, 0 20px 50px #0006`}}><Img src={staticFile(props[`picture${i}`])} style={{width:'100%',height:'100%',objectFit:'cover',display:'block',filter:props.archival?'grayscale(1)':undefined}}/></div></div>
-          <div style={{textAlign:'center',marginTop:18-(ch-ph-28)/2,color:'#ede5d8',fontSize:32,lineHeight:1.2}}>{props.captions[i]}</div>
+          <div style={{textAlign:'center',marginTop:18-(ch-ph-28)/2,color:'#ede5d8',fontSize:28,lineHeight:1.22}}>{props.captions[i]}</div>
         </div>;
       })}
     </AbsoluteFill>;
@@ -66,11 +66,11 @@ export const PhotoCarousel = props => {
   const life = Math.min(1, frame / Math.max(1, durationInFrames - 1));
   const cardWidth = width * .86, cardHeight = height * .79, gap = width * .1;
   const index = Math.min(props.starts.length-1, Math.floor(position+.5));
-  return <AbsoluteFill style={{background: config.background, overflow: 'hidden', fontFamily: 'coolvetica'}}>
+  return <AbsoluteFill style={{background: config.background, overflow: 'hidden', fontFamily: FONT.ui, fontWeight: 500}}>
     <VintageBackdrop />
     {props.style === 'editorial' && <div style={{position: 'absolute', top: '3%', left: '7%', right: '7%', color: '#f4eee3',
-      display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #9c958a', paddingBottom: 12, fontSize: 28}}>
-      <span>{(props.captions[index] ?? '').toLowerCase()}</span><span>{String(index+1).padStart(2, '0')} / {String(props.starts.length).padStart(2, '0')}</span>
+      display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #9c958a', paddingBottom: 12, fontSize: 25}}>
+      <span>{(props.captions[index] ?? '').toLowerCase()}</span><span style={{fontFamily: FONT.mono, fontWeight: 400}}>{String(index+1).padStart(2, '0')} / {String(props.starts.length).padStart(2, '0')}</span>
     </div>}
     {props.style === 'dark' && <div style={{position: 'absolute', bottom: height*.035, left: '50%', transform: 'translateX(-50%)', display: 'flex', gap: 12}}>
       {props.starts.map((_, i) => <div key={i} style={{height: 4, width: i === index ? 48 : 24,
@@ -97,7 +97,7 @@ export const PhotoCarousel = props => {
             {Array.from({length: Math.max(6, Math.round(frameWidth / 68))}, (_, p) => <div key={p} style={{width: 18, height: 10, background: config.background, borderRadius: 2}} />)}
           </div>)}
           <div style={{position: 'absolute', bottom: 12, right: 34, padding: '0 8px', background: config.border,
-            fontSize: 16, color: '#d7bd85'}}>{String(i+1).padStart(2, '0')}</div>
+            fontFamily: FONT.mono, fontSize: 15, color: '#d7bd85'}}>{String(i+1).padStart(2, '0')}</div>
         </>}
       </div>;
     })}

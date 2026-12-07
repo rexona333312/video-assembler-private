@@ -1,6 +1,6 @@
 import React from 'react';
 import {AbsoluteFill, Img, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
-import {useCoolvetica, fitFont} from './Fonts';
+import {FONT, fitFont, useChannelFonts} from './Fonts';
 import {clamp01} from './TextKit';
 import {motionEase, useExit, useMotion, useStage, vary} from './Theme';
 
@@ -8,7 +8,6 @@ import {motionEase, useExit, useMotion, useStage, vary} from './Theme';
 // full-screen; on the first frame of the second scene the divider drops and the right picture opens (50/50, 60/40
 // or 40/60). Captions of up to four words sit at the foot of each side. No AI footage behind; not the retired V1 split code.
 // Generated stills (kinds[i] === 'ai_still') never get the archival grade.
-const LABEL_FACE = {neutral: 'coolvetica', horror: '"special elite"', paleo: '"special elite"', celebrity: 'coolvetica'};
 const ARCHIVE = 'grayscale(1) sepia(.35) contrast(1.08) brightness(.96)';
 
 const Side = ({file, x, w, height, frame, life, seed, n, archival}) => <div style={{position: 'absolute', left: x, top: 0,
@@ -21,7 +20,7 @@ const Side = ({file, x, w, height, frame, life, seed, n, archival}) => <div styl
 
 export const SplitCompare = ({left, right, labels = ['', ''], kinds = [], motionParams: p, frameOffset = 0, groupFrames,
   theme: themeName}) => {
-  useCoolvetica();
+  useChannelFonts();
   const local = useCurrentFrame();
   const frame = local + frameOffset;
   const {width, height} = useVideoConfig();
@@ -40,13 +39,12 @@ export const SplitCompare = ({left, right, labels = ['', ''], kinds = [], motion
   const leftW = width - (width - width * share) * opening;
   const rightX = leftW + line;
   const archival = i => Boolean(p.archival) && kinds[i] !== 'ai_still';
-  const face = LABEL_FACE[themeName] ?? 'coolvetica';
   const labelIn = (start) => motion.hardCut ? (frame >= start ? 1 : 0) : motionEase(clamp01((frame - start) / 12));
   const caption = (text, x, w, start, align) => text ? <div style={{position: 'absolute', left: x + 48 * k, width: w - 96 * k,
     bottom: 64 * k, textAlign: align, opacity: labelIn(start) * (1 - out),
     transform: `translateY(${(1 - labelIn(start)) * 20 * k}px)`}}>
     <span style={{display: 'inline-block', padding: `${10 * k}px ${18 * k}px`, background: theme.block, color: '#fff',
-      fontFamily: face, fontSize: fitFont(text, 44 * k, w - 140 * k, face.replace(/"/g, '')), lineHeight: 1.1,
+      fontFamily: FONT.ui, fontWeight: 500, fontSize: fitFont(text, 40 * k, w - 140 * k, 'ui'), lineHeight: 1.18,
       borderBottom: `${4 * k}px solid ${theme.accent}`, boxShadow: `0 ${8 * k}px ${22 * k}px rgba(0,0,0,.4)`}}>{text}</span>
   </div> : null;
 
@@ -66,8 +64,11 @@ export const SplitCompare = ({left, right, labels = ['', ''], kinds = [], motion
         {/* Before → after: a small badge on the divider gives the reading direction. */}
         {p.mode === 'before_after' && <div style={{position: 'absolute', left: leftW + line / 2 - 30 * k, top: height / 2 - 30 * k,
           width: 60 * k, height: 60 * k, borderRadius: '50%', background: theme.accent, color: theme.accentInk,
-          display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'coolvetica', fontSize: 40 * k,
-          transform: `scale(${labelIn(split + 2)})`}}>→</div>}
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          transform: `scale(${labelIn(split + 2)})`}}>
+          <svg viewBox="0 0 24 24" width={30 * k} height={30 * k}><path d="M3 12 H19 M13 6 L19 12 L13 18" fill="none" stroke="currentColor"
+            strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        </div>}
       </>}
       {caption(labels[0], 0, leftW, Math.min(8, split - 4), 'left')}
       {opening > 0 && caption(labels[1], rightX, width - rightX, split + Math.max(4, span - 2), 'right')}
