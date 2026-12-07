@@ -32,6 +32,7 @@ from reference_templates import REFERENCE_TEMPLATES, validate_reference_scene
 from avatar_templates import AVATAR_TEMPLATES, validate_avatar_scene
 from documentary_templates import DOCUMENTARY_TEMPLATES, validate_documentary_scene
 from geographic_maps import validate_geo_scene
+from fullscreen_documentary import FULLSCREEN_DOC_TEMPLATES, validate_fullscreen_scene
 
 PERSON_TEMPLATES = {f"person_intro_{side}": side for side in ("left", "center", "right")}
 REMOTION_TEMPLATES = {
@@ -47,6 +48,7 @@ REMOTION_TEMPLATES = {
     **DOCUMENTARY_TEMPLATES,
     **REFERENCE_TEMPLATES,
     **AVATAR_TEMPLATES,
+    **FULLSCREEN_DOC_TEMPLATES,
 }
 # No automatic whoosh on frame 0 of every template: sounds come from visible events (automatic_sfx.extra_scene_sfx,
 # reference/documentary SFX) and are then filtered by the scene's energy. Only the timeline keeps its scroll texture.
@@ -187,6 +189,7 @@ def validate_scene(scene):
     validate_avatar_scene(scene)
     validate_documentary_scene(scene)
     validate_geo_scene(scene)
+    validate_fullscreen_scene(scene)
     if params.get("fit", "auto") not in {"auto", "contain", "cover"}:
         raise ValueError("fit: auto/contain/cover")
     if params.get("direction", "right") not in {"left", "right", "up", "down"}:

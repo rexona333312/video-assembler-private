@@ -22,10 +22,12 @@ from reference_templates import REFERENCE_TEMPLATES, comparison_groups, motion_p
 from avatar_templates import AVATAR_TEMPLATES
 from documentary_templates import DOCUMENTARY_TEMPLATES, documentary_params, documentary_sfx
 from geographic_maps import is_geo_scene, geographic_params, graphic_placeholder, DATA as GEODATA_PATH
+from fullscreen_documentary import FULLSCREEN_DOC_TEMPLATES, dissection_params, fullscreen_sfx, split_group_params
+from source_credit import clean_credit
 from editorial_planning import graphics_summary
 from shot_planning import editing_summary
 from automatic_sfx import extra_scene_sfx, transition_sfx, distribute_sfx, energy_timeline
-from episode_style import active_episode, active_scene, current_episode, theme_asset
+from episode_style import active_episode, active_scene, current_episode, current_scene_energy, theme_asset
 from plan_rules import archive_limit, check_plan, scene_energy
 from still_treatment import (REMOTION_TREATMENTS, ai_still_camera, archive_entrance, has_default_camera,
                              plan_treatments)
@@ -60,6 +62,7 @@ def _build_video(
     preview=False,
     cancel_event=None,
     photo_cards=False,
+    window_start=0.0,
 ) -> tuple[str, dict[int, list[str]]]:
     active = without_retired_templates({'chunks': chunks, 'text_cues': text_cues})
     chunks, text_cues = active['chunks'], active['text_cues']
@@ -268,6 +271,10 @@ def _build_video(
                           "labels": [chunks[g]["params"]["label"] for g in pair],
                           "credits": [chunks[g].get("credits", {}).get(os.path.basename(resolved_files[g][0]), "") for g in pair],
                           "motionParams": chunks[pair[0]]["params"]}
+            if chunk.get("template") == "split_compare":
+                # The split opens on the first frame of the second scene; generated stills never get the archive grade.
+                comparison.update(motionParams=split_group_params(chunks[pair[0]], chunks[pair[1]]),
+                                  kinds=[chunks[g].get("media_kind") or "real_photo" for g in pair])
             signature["comparison"] = comparison
         fingerprints = []
         params = chunk.get("params", {})
@@ -347,6 +354,15 @@ def _build_video(
                     'start':scene_start+cue['start_frame']/FPS,'end':scene_start+cue['end_frame']/FPS,
                     'preserve_gain':True,'gain_db':20*math.log10(.3),'loop':cue['loop'],'fade':0,
                     'energy':scene_energy(chunk)})
+        if chunk.get("template") in FULLSCREEN_DOC_TEMPLATES:
+            cues = fullscreen_sfx(chunk["template"], params, last_frame-first_frame)
+            if chunk["template"] == "split_compare" and pair and i == pair[1]:
+                cues = [{"asset": "sfx/whoosh.mp3", "start_frame": 0, "end_frame": 12, "loop": False}]  # the split opens
+            for cue in cues:
+                template_tracks.append({"_path": str(asset_path(cue["asset"], {"sfx"})),
+                                        "start": scene_start+cue["start_frame"]/FPS, "end": scene_start+cue["end_frame"]/FPS,
+                                        "preserve_gain": True, "gain_db": 20*math.log10(.3), "loop": cue["loop"],
+                                        "fade": 0, "energy": scene_energy(chunk)})
         if chunk.get("template") in REFERENCE_TEMPLATES and not is_geo_scene(chunk) and (not pair or i == pair[0]):
             frames = comparison["groupFrames"] if comparison else last_frame-first_frame
             for cue in reference_sfx(chunk["template"], params, frames):
@@ -425,7 +441,7 @@ def _build_video(
                         "start":track['start'],"end":track['end'],"gain_db":track.get('gain_db',0),
                         "source_start":track.get('_source_start',0)} for track in automatic_tracks],
                    "photo_camera_backend": "ffmpeg", "episode": episode,
-                   "plan_check": _plan_check(chunks, text_cues or [], episode),
+                   "plan_check": _plan_check(chunks, text_cues or [], episode, window_start),
                    "sfx_candidates": len(candidate_tracks), "sfx_decisions": sfx_decisions,
                    "still_treatments": {str(k): v for k, v in treatments.items()}}, report, ensure_ascii=False, indent=2)
     return output_path, chunk_used_files
@@ -605,12 +621,14 @@ def _render_preset(files, output, duration, scene, width=W, height=H, transition
     return used
 
 
-def _plan_check(chunks, text_cues, episode):
+def _plan_check(chunks, text_cues, episode, window_start=0.0):
+    """The same check as at plan import; a test window that starts later than 0 s does not contain the hook."""
     try:
-        report = check_plan(chunks, text_cues, episode)
+        report = check_plan(chunks, text_cues, episode, window_start=window_start)
     except (ValueError, KeyError, TypeError) as exc:
         return {"error": str(exc)}
     return {key: report[key] for key in ("ok", "violations", "warnings", "air_percent", "graphics_percent",
+                                         "motion_graphics_percent", "clean_photo_percent", "clean_footage_percent",
                                          "density_target", "hook", "planes", "energies")}
 
 
@@ -648,10 +666,26 @@ def _render_remotion_template(source, output, duration, scene, width, height, tr
                                   "motionParams": {**caption, **scene.get("params", {})}},
                    {"background": background, "picture": source})
         elif is_geo_scene(scene):
-            render('GeographicMap', {'geo':geographic_params(scene.get('params',{}),round(duration*FPS))},{})
+            # The camera behaviour follows the scene role and the episode seed unless the plan gave keyframes.
+            render('GeographicMap', {'geo': geographic_params(scene.get('params', {}), round(duration*FPS),
+                                                              current_scene_energy(), (current_episode() or {}).get('seed', 0))}, {})
         elif template in DOCUMENTARY_TEMPLATES:
             render('DocumentaryScene', {'variant':template,'motionParams':documentary_params(template,scene.get('params',{}),round(duration*FPS))},
                 {'picture':source,'background':background})
+        elif template == "photo_dissection":
+            caption = scene.get("_photo_captions", {}).get(os.path.basename(source), {})
+            # One small cleaned credit inside the composition (author, archive or owning domain), never a page title.
+            dissection_credit = clean_credit({"photo_credit": caption.get("photo_credit") or
+                                              scene.get("credits", {}).get(os.path.basename(source)) or ""})
+            render("DissectionScene", {"motionParams": {**dissection_params(template, scene.get("params", {}),
+                                                                            round(duration * FPS)),
+                                                        "credit": dissection_credit or ""}},
+                   {"picture": source, "background": background})
+        elif template == "split_compare":
+            render("SplitCompare", {"motionParams": comparison["motionParams"], "labels": comparison["labels"],
+                                    "kinds": comparison["kinds"], "groupFrames": comparison["groupFrames"],
+                                    "frameOffset": comparison["frameOffset"]},
+                   {"left": comparison["files"][0], "right": comparison["files"][1], "background": background})
         elif template in AVATAR_TEMPLATES:
             media = {"avatar": scene["_avatar_file"]}
             if template != "avatar_full":
@@ -692,6 +726,7 @@ def _render_remotion_template(source, output, duration, scene, width, height, tr
                    {"background": background, "picture": source})
         # Existing FFmpeg graph applies attribution, looks, and timeline overlays to the card.
         credit = ("; ".join(c for c in comparison["credits"] if c) if comparison
+                  else None if template == "photo_dissection"  # drawn inside the composition
                   else scene.get("credits", {}).get(os.path.basename(source)))
         card_scene = {**scene, "type": "video", "preset": "PHOTO_STATIC",
                       "params": {**scene.get("params", {}), "fit": "cover"},

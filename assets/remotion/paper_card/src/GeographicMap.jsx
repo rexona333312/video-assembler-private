@@ -3,6 +3,41 @@ import {AbsoluteFill,useCurrentFrame,delayRender,continueRender,cancelRender,int
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import {useCoolvetica} from './Fonts';
+import {motionFor} from './Theme';
+
+// Four map skins, one per episode theme (geo.skin may name one). A skin grades the imagery, sets the vignette,
+// the colours of routes / pins / areas, the label and title typography and where the title sits.
+// `raster` grades the satellite imagery inside MapLibre (so routes, pins and areas keep the skin's own colours),
+// `tint` lays a light colour wash over the whole map, `relief` colours the stylised offline map used when
+// NASA GIBS (satellite) is unreachable.
+export const MAP_SKINS={
+  neutral:{ground:'#172120',raster:{'raster-brightness-max':.85,'raster-saturation':-.25},tint:null,vignette:'radial-gradient(ellipse at center,transparent 40%,#080b0d88)',
+    route:'#e54e46',pin:'#e5c65f',area:'#e5c65f',border:['#e5e1cc',.4],dash:null,
+    label:{background:'#11191be8',color:'#f4ecdc',font:'coolvetica',size:28,transform:'none',spacing:'0'},
+    title:{place:'top-left',font:'coolvetica',size:46,color:'#f0e9da',date:'#e86152'},
+    relief:{sea:'#13262b',land:'#2c3a33',shadow:'#0b1513',highlight:'#5d6b5b',graticule:'#e5e1cc22'}},
+  horror:{ground:'#07090b',raster:{'raster-saturation':-.85,'raster-brightness-max':.6,'raster-contrast':.25,'raster-hue-rotate':180},
+    tint:{color:'#9fb3c2',blend:'multiply',opacity:.35},
+    vignette:'radial-gradient(ellipse 70% 70% at 50% 50%,transparent 30%,#000000e6 100%)',
+    route:'#e01b24',pin:'#dfe3e6',area:'#a30d14',border:['#9fb3c2',.22],dash:null,
+    label:{background:'#000000b0',color:'#e4dfd4',font:'"special elite"',size:26,transform:'uppercase',spacing:'.12em',rule:'#a30d14'},
+    title:{place:'bottom-left',font:'"special elite"',size:40,color:'#e4dfd4',date:'#c3121b',rule:'#a30d14',spacing:'.14em'},
+    relief:{sea:'#07090b',land:'#2b3036',shadow:'#000000',highlight:'#8a96a3',graticule:'#9fb3c222'}},
+  paleo:{ground:'#d8c59b',raster:{'raster-saturation':-.6,'raster-brightness-min':.2,'raster-contrast':-.1,'raster-hue-rotate':-20},
+    tint:{color:'#d9b77a',blend:'multiply',opacity:.3},
+    vignette:'radial-gradient(ellipse 85% 85% at 50% 50%,transparent 50%,#5a3d1488 100%)',
+    route:'#7a3b0c',pin:'#b5651d',area:'#b5651d',border:['#4a2f12',.35],dash:[2,1.6],
+    label:{background:'#f3e7cbf0',color:'#2a2013',font:'"special elite"',size:26,transform:'none',spacing:'.02em',border:'#7a3b0c'},
+    title:{place:'bottom-right',font:'"special elite"',size:40,color:'#2a2013',date:'#84460f',paper:'#f3e7cbf2'},
+    relief:{sea:'#c9d3c4',land:'#e8d8b0',shadow:'#a98f5f',highlight:'#fff6dc',graticule:'#7a3b0c30'}},
+  celebrity:{ground:'#0d0b08',raster:{'raster-saturation':-.1,'raster-contrast':.2,'raster-brightness-max':.7},
+    tint:{color:'#ffc46b',blend:'soft-light',opacity:.25},
+    vignette:'radial-gradient(ellipse 80% 70% at 50% 50%,transparent 35%,#0d0b08cc 100%)',
+    route:'#f2cb62',pin:'#ffd84a',area:'#d9ae45',border:['#f7ecd0',.3],dash:null,glow:true,
+    label:{background:'#120f0ad9',color:'#f7ecd0',font:'coolvetica',size:24,transform:'uppercase',spacing:'.18em',rule:'#d9ae45'},
+    title:{place:'top-center',font:'coolvetica',size:42,color:'#f7ecd0',date:'#d9ae45',spacing:'.2em',lines:'#d9ae45'},
+    relief:{sea:'#0d0b08',land:'#2a241a',shadow:'#050403',highlight:'#8a7550',graticule:'#d9ae4522'}},
+};
 
 const progress=(f,r)=>interpolate(f,[r.start_frame??0,(r.start_frame??0)+(r.draw_frames??24)],[0,1],{extrapolateLeft:'clamp',extrapolateRight:'clamp'});
 const fc=geometry=>({type:'Feature',properties:{},geometry});
@@ -16,50 +51,101 @@ const slice=(points,p)=>{
   }
   return out.length===1?[...out,out[0]]:out;
 };
+// Meridians and parallels every 5°: the cartographic grid of the offline relief.
+const graticule=()=>{
+  const lines=[];
+  for(let lon=-180;lon<=180;lon+=5)lines.push([[lon,-80],[lon,0],[lon,80]]);
+  for(let lat=-80;lat<=80;lat+=5)lines.push(Array.from({length:73},(_,i)=>[-180+i*5,lat]));
+  return {type:'FeatureCollection',features:lines.map(c=>fc({type:'LineString',coordinates:c}))};
+};
 
-export const GeographicMap=({geo:p,tileBase})=>{
+// The style: offline relief always underneath (land, hillshade, grid), satellite on top when it is reachable.
+const buildStyle=(p,skin,tileBase,status)=>{
+  const terrain=p.mode!=='flat',satellite=status?.satellite!==false,dem=status?.terrain!==false;
+  const r=skin.relief;
+  const sources={borders:{type:'geojson',data:p.countries},grid:{type:'geojson',data:graticule()}};
+  if(satellite)sources.satellite={type:'raster',tiles:[`${tileBase}satellite/{z}/{x}/{y}`],tileSize:256,maxzoom:8};
+  if(dem){
+    sources.dem={type:'raster-dem',tiles:[`${tileBase}terrain/{z}/{x}/{y}`],tileSize:256,encoding:'terrarium',maxzoom:12};
+    sources.shade={type:'raster-dem',tiles:[`${tileBase}terrain/{z}/{x}/{y}`],tileSize:256,encoding:'terrarium',maxzoom:12};
+  }
+  const layers=[{id:'sea',type:'background',paint:{'background-color':r.sea}},
+    {id:'land',type:'fill',source:'borders',paint:{'fill-color':r.land,'fill-antialias':true}}];
+  if(dem&&!satellite)layers.push({id:'hillshade',type:'hillshade',source:'shade',paint:{'hillshade-shadow-color':r.shadow,
+    'hillshade-highlight-color':r.highlight,'hillshade-accent-color':r.shadow,'hillshade-exaggeration':.65,'hillshade-illumination-direction':315}});
+  if(!satellite)layers.push({id:'grid',type:'line',source:'grid',paint:{'line-color':r.graticule,'line-width':1}});
+  if(satellite)layers.push({id:'satellite',type:'raster',source:'satellite',paint:{'raster-fade-duration':0,...skin.raster}});
+  layers.push({id:'borders',type:'line',source:'borders',paint:{'line-color':skin.border[0],'line-opacity':skin.border[1],'line-width':1}});
+  return {version:8,transition:{duration:0,delay:0},sources,layers,...(terrain&&dem?{terrain:{source:'dem',exaggeration:1.35}}:{})};
+};
+
+const Title=({p,skin,k})=>{
+  const t=skin.title;
+  if(!p.title&&!p.date)return null;
+  const box={position:'absolute',color:t.color,fontFamily:t.font,letterSpacing:t.spacing??'.02em',textShadow:t.paper?'none':'0 3px 9px #000'};
+  const date=p.date&&<div style={{fontSize:t.size*.62*k,letterSpacing:'.2em',color:t.date,marginBottom:14*k}}>{p.date}</div>;
+  const title=p.title&&<div style={{fontSize:t.size*k}}>{t.font==='coolvetica'&&t.place!=='top-center'?p.title:p.title.toUpperCase()}</div>;
+  if(t.place==='bottom-left')return <div style={{...box,left:90*k,bottom:110*k,maxWidth:1100*k}}>
+    <div style={{width:120*k,height:3*k,background:t.rule,marginBottom:20*k}}/>{date}{title}</div>;
+  if(t.place==='bottom-right')return <div style={{...box,right:80*k,bottom:100*k,maxWidth:900*k,background:t.paper,
+    padding:`${18*k}px ${26*k}px`,boxShadow:`0 ${10*k}px ${30*k}px #3a250c55`,transform:'rotate(-1.2deg)',textAlign:'right'}}>{date}{title}</div>;
+  if(t.place==='top-center')return <div style={{...box,left:0,right:0,top:64*k,textAlign:'center'}}>
+    <div style={{display:'flex',alignItems:'center',justifyContent:'center',gap:26*k}}>
+      <div style={{width:110*k,height:1.5*k,background:t.lines}}/>{title}<div style={{width:110*k,height:1.5*k,background:t.lines}}/></div>
+    {p.date&&<div style={{fontSize:t.size*.55*k,letterSpacing:'.3em',color:t.date,marginTop:12*k}}>{p.date}</div>}</div>;
+  return <div style={{...box,top:70*k,left:90*k,right:90*k}}>{date}{title}</div>;
+};
+
+export const GeographicMap=({geo:p,tileBase,tileStatus,theme,motionProfile,energy})=>{
   useCoolvetica();
+  const skin=MAP_SKINS[p.skin??theme]??MAP_SKINS.neutral;
+  const motion=motionFor(motionProfile,energy);
   const f=useCurrentFrame(),container=useRef(),[map,setMap]=useState(),[labels,setLabels]=useState([]);
   const [loading]=useState(()=>delayRender('Loading geographical map',{timeoutInMilliseconds:120000}));
+  const k=1;
   useEffect(()=>{
     maplibregl.setWorkerUrl(staticFile('maplibre-gl-worker.mjs'));
     const camera=p.camera[0], terrain=p.mode!=='flat';
     const instance=new maplibregl.Map({container:container.current,interactive:false,attributionControl:false,
       center:camera.center,zoom:camera.zoom??6,pitch:terrain?(camera.pitch??0):0,bearing:camera.bearing??0,
-      fadeDuration:0,renderWorldCopies:false,maxPitch:65,canvasContextAttributes:{preserveDrawingBuffer:true},
-      style:{version:8,transition:{duration:0,delay:0},sources:{
-        satellite:{type:'raster',tiles:[`${tileBase}satellite/{z}/{x}/{y}`],tileSize:256,maxzoom:8},
-        ...(terrain?{dem:{type:'raster-dem',tiles:[`${tileBase}terrain/{z}/{x}/{y}`],tileSize:256,encoding:'terrarium',maxzoom:12}}:{}),
-        borders:{type:'geojson',data:p.countries}},
-        layers:[{id:'satellite',type:'raster',source:'satellite',paint:{'raster-fade-duration':0,'raster-brightness-max':.85,'raster-saturation':-.25}},
-          {id:'borders',type:'line',source:'borders',paint:{'line-color':'#e5e1cc','line-opacity':.4,'line-width':1}}],
-        ...(terrain?{terrain:{source:'dem',exaggeration:1.35}}:{})}});
-    instance.on('error',event=>cancelRender(new Error(`Map data unavailable: ${event.error?.message??'tile error'}`)));
+      fadeDuration:0,renderWorldCopies:false,maxPitch:70,canvasContextAttributes:{preserveDrawingBuffer:true},
+      style:buildStyle(p,skin,tileBase,tileStatus)});
+    // Tile sources answer with neutral tiles when a provider fails; only the map's own data is fatal.
+    instance.on('error',event=>{
+      if(['satellite','dem','shade'].includes(event.sourceId)){console.warn('Map tile:',event.error?.message);return;}
+      cancelRender(new Error(`Map data unavailable: ${event.error?.message??'map error'}`));
+    });
     instance.on('load',()=>{
       (p.highlights??[]).forEach((r,i)=>{
         instance.addSource(`area${i}`,{type:'geojson',data:p.features[i]});
-        instance.addLayer({id:`fill${i}`,type:'fill',source:`area${i}`,paint:{'fill-color':r.color??'#e5c65f','fill-opacity':0}});
-        instance.addLayer({id:`edge${i}`,type:'line',source:`area${i}`,paint:{'line-color':r.color??'#e5c65f','line-width':2.5,'line-opacity':0}});
+        instance.addLayer({id:`fill${i}`,type:'fill',source:`area${i}`,paint:{'fill-color':r.color??skin.area,'fill-opacity':0}});
+        instance.addLayer({id:`edge${i}`,type:'line',source:`area${i}`,paint:{'line-color':r.color??skin.area,'line-width':2.5,'line-opacity':0}});
       });
       (p.routes??[]).forEach((r,i)=>{
         instance.addSource(`route${i}`,{type:'geojson',data:fc({type:'LineString',coordinates:[r.points[0],r.points[0]]})});
-        instance.addLayer({id:`line${i}`,type:'line',source:`route${i}`,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':r.color??'#e54e46','line-width':5}});
+        if(skin.glow)instance.addLayer({id:`glow${i}`,type:'line',source:`route${i}`,layout:{'line-cap':'round','line-join':'round'},
+          paint:{'line-color':r.color??skin.route,'line-width':16,'line-blur':10,'line-opacity':.55}});
+        instance.addLayer({id:`line${i}`,type:'line',source:`route${i}`,layout:{'line-cap':skin.dash?'butt':'round','line-join':'round'},
+          paint:{'line-color':r.color??skin.route,'line-width':5,...(skin.dash?{'line-dasharray':skin.dash}:{})}});
       });
       (p.regions??[]).forEach((r,i)=>{
         instance.addSource(`region${i}`,{type:'geojson',data:fc({type:'Polygon',coordinates:[[...r.points,r.points[0]]]})});
-        instance.addLayer({id:`regionfill${i}`,type:'fill',source:`region${i}`,paint:{'fill-color':r.color??'#e54e46','fill-opacity':0}});
-        instance.addLayer({id:`regionedge${i}`,type:'line',source:`region${i}`,paint:{'line-color':r.color??'#e54e46','line-width':3,'line-opacity':0}});
+        instance.addLayer({id:`regionfill${i}`,type:'fill',source:`region${i}`,paint:{'fill-color':r.color??skin.route,'fill-opacity':0}});
+        instance.addLayer({id:`regionedge${i}`,type:'line',source:`region${i}`,paint:{'line-color':r.color??skin.route,'line-width':3,'line-opacity':0}});
       });
       instance.once('idle',()=>{setMap(instance);continueRender(loading);});instance.triggerRepaint();
     });
     // Remotion owns this page's lifetime; map.remove() can clear a pending frame.
-  },[loading,p,tileBase]);
+  },[loading,p,tileBase,tileStatus,skin]);
   useEffect(()=>{
     if(!map)return;
     const handle=delayRender('Updating map frame',{timeoutInMilliseconds:120000});
     const cameras=p.camera;
     let i=0;while(i<cameras.length-2&&f>=cameras[i+1].frame)i++;
-    const a=cameras[i],b=cameras[i+1],t=interpolate(f,[a.frame,b.frame],[0,1],{easing:Easing.inOut(Easing.cubic),extrapolateLeft:'clamp',extrapolateRight:'clamp'});
+    const a=cameras[i],b=cameras[i+1];
+    // A hard-cut episode does not ease into the camera move: it is already travelling on the first frame.
+    const ease=motion.hardCut?Easing.out(Easing.cubic):Easing.inOut(Easing.cubic);
+    const t=interpolate(f,[a.frame,b.frame],[0,1],{easing:ease,extrapolateLeft:'clamp',extrapolateRight:'clamp'});
     const mix=(key,def)=> (a[key]??def)+((b[key]??def)-(a[key]??def))*t;
     map.jumpTo({center:a.center.map((v,k)=>v+(b.center[k]-v)*t),zoom:mix('zoom',6),bearing:mix('bearing',0),pitch:p.mode==='flat'?0:mix('pitch',0)});
     (p.highlights??[]).forEach((r,j)=>{const q=progress(f,r);map.setPaintProperty(`fill${j}`,'fill-opacity',q*.28);map.setPaintProperty(`edge${j}`,'line-opacity',q);});
@@ -72,18 +158,22 @@ export const GeographicMap=({geo:p,tileBase})=>{
       requestAnimationFrame(()=>continueRender(handle));
     });
     map.triggerRepaint();
-  },[f,map,p]);
-  return <AbsoluteFill style={{background:'#172120',fontFamily:'coolvetica',overflow:'hidden'}}>
+  },[f,map,p,motion.hardCut]);
+  const L=skin.label,offline=tileStatus&&tileStatus.satellite===false;
+  return <AbsoluteFill style={{background:skin.ground,fontFamily:'coolvetica',overflow:'hidden'}}>
     <AbsoluteFill ref={container}/>
-    <AbsoluteFill style={{pointerEvents:'none',background:'radial-gradient(ellipse at center,transparent 40%,#080b0d88)'}}/>
+    {skin.tint&&<AbsoluteFill style={{pointerEvents:'none',background:skin.tint.color,mixBlendMode:skin.tint.blend,opacity:skin.tint.opacity}}/>}
+    <AbsoluteFill style={{pointerEvents:'none',background:skin.vignette}}/>
     {labels.map((r,i)=><div key={i} style={{position:'absolute',left:r.xy.x,top:r.xy.y,opacity:r.opacity,transform:'translate(-50%,-50%)',textAlign:'center'}}>
-      {r.point&&<div style={{margin:'0 auto 8px',width:12,height:12,background:r.color??'#e5c65f',border:'2px solid white',borderRadius:'50%'}}/>}
-      <span style={{display:'inline-block',whiteSpace:'nowrap',padding:'8px 16px',background:'#11191be8',color:'#f4ecdc',fontSize:28}}>{r.label}</span>
+      {r.point&&<div style={{margin:'0 auto 8px',width:12,height:12,background:r.color??skin.pin,border:`2px solid ${theme==='paleo'?'#2a2013':'white'}`,
+        borderRadius:theme==='celebrity'?2:'50%',transform:theme==='celebrity'?'rotate(45deg)':undefined}}/>}
+      <span style={{display:'inline-block',whiteSpace:'nowrap',padding:'8px 16px',background:L.background,color:L.color,fontSize:L.size,
+        fontFamily:L.font,textTransform:L.transform,letterSpacing:L.spacing,borderBottom:L.rule?`3px solid ${L.rule}`:undefined,
+        border:L.border?`1.5px solid ${L.border}`:undefined}}>{r.label}</span>
     </div>)}
-    <div style={{position:'absolute',top:70,left:90,right:90,color:'#f0e9da',textShadow:'0 3px 9px #000'}}>
-      {p.date&&<div style={{fontSize:29,letterSpacing:5,color:'#e86152',marginBottom:18}}>{p.date}</div>}
-      <div style={{fontSize:46,letterSpacing:2}}>{p.title}</div>
-    </div>
-    <div style={{position:'absolute',bottom:12,left:20,fontSize:16,color:'#e5e1d8',background:'#07100eb8',padding:'5px 10px'}}>Imagery: NASA Blue Marble / GIBS (500 m) | Terrain: Mapzen / source agencies | Boundaries: Natural Earth (modern)</div>
+    <Title p={p} skin={skin} k={k}/>
+    <div style={{position:'absolute',bottom:12,left:20,fontSize:16,color:'#e5e1d8',background:'#07100eb8',padding:'5px 10px'}}>
+      {offline?`${tileStatus.terrain===false?'':'Relief: Mapzen terrain / source agencies | '}Land and boundaries: Natural Earth (modern) | stylised map`
+        :'Imagery: NASA Blue Marble / GIBS (500 m) | Terrain: Mapzen / source agencies | Boundaries: Natural Earth (modern)'}</div>
   </AbsoluteFill>;
 };

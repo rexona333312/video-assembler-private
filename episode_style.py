@@ -36,7 +36,8 @@ HOOK_STYLES = {
                           "modules": ["chapter_heading", "marker", "title_card"], "graphics_max": .2},
     "dossier_zoom": {"description": "Досье: документы, портреты и архив приближаются к детали; выделение маркером "
                                     "того, что произносит диктор",
-                     "modules": ["document_focus", "portrait_profile", "detail_callouts", "marker", "paper_card"],
+                     "modules": ["document_focus", "photo_dissection", "portrait_profile", "detail_callouts", "marker",
+                                 "paper_card"],
                      "graphics_max": .55},
     "stat_impact": {"description": "Удар цифрой: в первые 10–15 секунд — одно число или дата крупно, затем видео; "
                                    "цифры только из речи",
@@ -44,8 +45,8 @@ HOOK_STYLES = {
                     "graphics_max": .5},
     "contrast_cut": {"description": "Контраст на жёстких склейках: тогда/сейчас, версия/версия, вопрос; короткие "
                                     "плашки встык с речью",
-                     "modules": ["text_highlight_split", "paired_evidence", "question_panel", "fracture_words",
-                                 "lower_third_contrast"], "graphics_max": .45},
+                     "modules": ["text_highlight_split", "paired_evidence", "split_compare", "question_panel",
+                                 "fracture_words", "lower_third_contrast"], "graphics_max": .45},
 }
 
 # Physics names must match MOTION_PROFILES in Theme.jsx. arrival — multiplier on default entrance length,
@@ -103,6 +104,12 @@ MODULES = {
                             "description": "короткое утверждение с выделением"},
     "paired_evidence": {"kind": "scene", "fullscreen": True, "templates": ["paired_evidence", "split_verdict"],
                         "description": "сравнение двух фото/версий"},
+    "photo_dissection": {"kind": "scene", "fullscreen": True, "templates": ["photo_dissection"],
+                         "description": "полноэкранный разбор реального фото/документа: наезд к детали, метка, "
+                                        "тег 2–5 слов, кредит; ИИ-видео на экране нет"},
+    "split_compare": {"kind": "scene", "fullscreen": True, "templates": ["split_compare"],
+                      "description": "чистый документальный сплит 50/50 или 60/40 двух кадров (фото/фото, фото/стоп-кадр, "
+                                     "было/стало) с жёсткой линией раздела и подписями до 4 слов"},
     "text_highlight_split": {"kind": "scene", "fullscreen": False, "templates": ["text_highlight_split"],
                              "description": "фраза с выделением и разделением кадра"},
     "lower_third_contrast": {"kind": "scene", "fullscreen": False, "templates": ["lower_third_contrast"],

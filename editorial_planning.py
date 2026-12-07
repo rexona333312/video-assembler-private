@@ -4,7 +4,8 @@ import re
 
 PLANNER_RULES = (
     'Плотность графики — волна по актам и энергии, не квота: ориентир выпуска editorial_policy.motion_graphics_target '
-    '(35–55%), в тихих главах меньше, в напряжённых больше; не меньше трети хронометража остаётся без графики. '
+    '(35–55%), в тихих главах меньше, в напряжённых больше; не меньше трети хронометража остаётся без моушн-графики; '
+    'чистое реальное фото без надписей (полный кадр, паспарту, рамка) — смена плоскости и входит в воздух. '
     'Доля фото/видео и доля графики — разные метрики. Обычный pan/zoom, виньетка и переходы не входят в графику. '
     'У каждой сцены с графикой роль energy: breather (воздух), context (пояснение), emphasis (акцент), impact (удар, редко). '
     'Смысл → видимый материал → приём → события по речи. Перечисление независимых объектов: evidence_board, '
@@ -45,15 +46,24 @@ CONTRACTS = {
         'reference_clips':[102,216,240]},
     'portrait_profile': {'role':'портрет в рамке + имя + пояснение; photo без вырезания фона',
         'params':{'name':'Thomas Mann','description':'пояснение из сценария'},'reference_clips':[31,52,75,114]},
-    'map_geographic': {'role':'реальные территории, точки и маршруты; type:photo, без стокового поиска',
-        'params':{'geo':{'mode':'terrain','title':'Switzerland','camera':[
-            {'frame':0,'center':[8.2,46.8],'zoom':6,'pitch':35,'bearing':-8},
-            {'frame':179,'center':[8.2,46.8],'zoom':7,'pitch':55,'bearing':5}],
-            'highlights':[{'country':'CHE','start_frame':20,'color':'#e5c65f'}],
+    'map_geographic': {'role':'реальные территории, точки и маршруты; type:photo, без стокового поиска. Камеру строит код: '
+                              'camera_preset tactical_topdown (вид сверху, маршрут/дистанция) | low_terrain_flyover (низкий облёт '
+                              'рельефа) | regional_zoom (нырок от страны к точке) | slow_orbit (медленный обход точки); без '
+                              'camera_preset выбирается по energy сцены и сиду выпуска. Скин карты — тема выпуска. Цвета не задавай.',
+        'params':{'geo':{'mode':'terrain','title':'Switzerland','camera_preset':'regional_zoom',
+            'highlights':[{'country':'CHE','start_frame':20}],
             'markers':[{'position':[7.4474,46.948],'label':'Bern','start_frame':55}],
             'routes':[{'points':[[7.4474,46.948],[8.5417,47.3769]],'label':'Zurich','start_frame':85}],
             'regions':[]}},
         'reference_clips':[7,26,33,61,106,126,157,211,284]},
+    'photo_dissection': {'role':'полноэкранный разбор РЕАЛЬНОГО фото или документа: ИИ-видео уходит с экрана, фото крупно на '
+                                'подложке темы, наезд к детали, тонкая рамка/круг/подчёркивание и направляющая линия, тег 2–5 '
+                                'слов, кредит ставит код; ИИ-стоп-кадры нельзя',
+        'params':{'focus_box':[.35,.3,.3,.4],'tag':'Monolito de Coatlinchan','mark':'frame'}},
+    'split_compare': {'role':'чистый полноэкранный сплит двух кадров: фото/фото, фото/стоп-кадр, было/стало; две СОСЕДНИЕ '
+                             'photo-сцены одной comparison_group: первая открывает левую картинку, на первом кадре второй '
+                             'опускается линия раздела; подписи до 4 слов на сторону; вход по motion_profile выпуска',
+        'params':{'comparison_group':'then-now','label':'1964','layout':'50/50','mode':'before_after','archival':False}},
 }
 
 

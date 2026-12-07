@@ -128,6 +128,8 @@ def build_brief(chunks, words, music=(), episode=None, window_start=0.0, summari
     return {"chapters": acts, "music_energy": music, "scene_energy_curve": scene_curve,
             "pauses": pauses(words), "hook": hook,
             "density": {"target_percent": target, "min_air_percent": 33,
-                        "measurement": "объединение интервалов сценовой графики и текста, без двойного счёта",
+                        "measurement": "объединение интервалов моушн-графики (шаблоны, карточки, карты, текст) без "
+                                       "двойного счёта; чистое реальное фото (full_bleed/dark_mat/editorial_frame без "
+                                       "надписей) — смена плоскости, а не графика, и входит в воздух",
                         "wave": "доля графики меняется по главам вместе с энергией (graphics_share_percent)"},
             "energies": list(ENERGIES)}

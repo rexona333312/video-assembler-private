@@ -45,18 +45,22 @@ def motion_params(template, params, frames):
 def comparison_groups(chunks):
     groups = {}
     for index, chunk in enumerate(chunks):
-        if chunk.get('template') not in ('paired_evidence','split_verdict'):
+        if chunk.get('template') not in ('paired_evidence','split_verdict','split_compare'):
             continue
         key = chunk.get('params', {}).get('comparison_group')
         if not isinstance(key, str) or not key.strip() or len(key) > 50:
-            raise ValueError('paired_evidence: нужен comparison_group до 50 символов')
+            raise ValueError(f"{chunk['template']}: нужен comparison_group до 50 символов")
         groups.setdefault(key, []).append(index)
     for indices in groups.values():
         if len(indices) != 2 or indices[1] != indices[0]+1:
-            raise ValueError('paired_evidence: ровно два последовательных кадра одной группы')
+            raise ValueError('Сравнение: ровно два последовательных кадра одной comparison_group')
         first, second = (chunks[i] for i in indices)
         if first['template'] != second['template']:
             raise ValueError('Сравнение: обе карточки используют один шаблон')
+        if first['template'] == 'split_compare':
+            from fullscreen_documentary import split_group_params
+            split_group_params(first, second)
+            continue
         if first.get('params', {}).get('archival', False) != second.get('params', {}).get('archival', False):
             raise ValueError('paired_evidence: archival одинаковый в обеих карточках')
         frames = round(float(second['end'])*30)-round(float(first['start'])*30)

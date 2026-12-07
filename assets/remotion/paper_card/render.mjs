@@ -63,7 +63,7 @@ if (args[0] === '--job') {
   job = {composition: 'PaperCard', output, frames: Number(frames), width: Math.round(1920 * Number(scale)),
     height: Math.round(1080 * Number(scale)), props: {from}, media: {background, picture}};
 }
-if (!['DocumentaryScene', 'GeographicMap', 'PaperCard', 'PhotoStill', 'PhotoCamera', 'AvatarScene', 'PersonIntro', 'HistoryTimeline', 'PhotoCarousel', 'ReferenceScene', 'TextScene', 'TransitionWindow'].includes(job.composition)
+if (!['DocumentaryScene', 'GeographicMap', 'PaperCard', 'PhotoStill', 'PhotoCamera', 'AvatarScene', 'PersonIntro', 'HistoryTimeline', 'PhotoCarousel', 'ReferenceScene', 'TextScene', 'TransitionWindow', 'DissectionScene', 'SplitCompare'].includes(job.composition)
     || !Number.isInteger(job.frames) || job.frames < 1
     || !Number.isInteger(job.width) || !Number.isInteger(job.height) || job.width < 2 || job.height < 2) {
   throw new Error('Invalid render job');
@@ -84,7 +84,7 @@ let mapTiles;
 try {
   if(job.composition==='GeographicMap'){
     copyFileSync(resolve(root,'node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs'),resolve(root,'public/maplibre-gl-worker.mjs'));
-    mapTiles=await startMapTiles(root);props.tileBase=mapTiles.url;
+    mapTiles=await startMapTiles(root);props.tileBase=mapTiles.url;props.tileStatus=mapTiles.status;
   }
   for (const [key, source] of Object.entries(job.media)) {
     if (!['background', 'backdrop', 'picture', 'source', 'left', 'right', 'avatar'].includes(key) && !/^picture[0-4]$/.test(key)) throw new Error('Invalid media key');
@@ -97,20 +97,26 @@ try {
     copyFileSync(source, path);
     copies.push(path);
     props[key] = name;
-    if (key === 'picture') {
+    if (key === 'picture' || key === 'left' || key === 'right') {
       const probe = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0',
         '-show_entries', 'stream=width,height', '-of', 'csv=p=0:s=x', source], {encoding: 'utf8'});
       if (probe.error) throw probe.error;
       const [pictureWidth, pictureHeight] = probe.stdout.trim().split('x').map(Number);
       if (probe.status !== 0 || !pictureWidth || !pictureHeight) throw new Error('Cannot read picture dimensions');
-      Object.assign(props, {pictureWidth, pictureHeight,
-        isVideo: ['.mp4', '.mov', '.webm', '.mkv'].includes(extname(source).toLowerCase())});
+      const isVideo = ['.mp4', '.mov', '.webm', '.mkv'].includes(extname(source).toLowerCase());
+      if (key === 'picture') Object.assign(props, {pictureWidth, pictureHeight, isVideo});
+      else Object.assign(props, {[`${key}Width`]: pictureWidth, [`${key}Height`]: pictureHeight});
     }
   }
   const propsFile = resolve(root, 'public', `${token}-props.json`);
   writeFileSync(propsFile, JSON.stringify(props));
   copies.push(propsFile);
-  const renderArgs = ['render', 'src/index.jsx', job.composition, resolve(job.output), '--props', propsFile,
+  // `still`: one key frame as PNG (template contact sheets) instead of a clip.
+  const still = Number.isInteger(job.still) && job.still >= 0 && job.still < job.frames;
+  const renderArgs = still
+    ? ['still', 'src/index.jsx', job.composition, resolve(job.output), '--props', propsFile,
+      '--frame', String(job.still), '--scale', String(job.width / 1920), '--image-format', 'png']
+    : ['render', 'src/index.jsx', job.composition, resolve(job.output), '--props', propsFile,
       '--frames', `0-${job.frames - 1}`, '--scale', String(job.width / 1920),
       '--fps', '30', '--color-space', 'bt709',
       ...(props.archivePhoto ? ['--image-format', 'jpeg', '--jpeg-quality', '95'] : ['--image-format', 'png'])];
@@ -126,8 +132,10 @@ try {
       [...renderArgs,...options,'--overwrite'],{cwd:root,stdio:'inherit'});
     child.once('error',error=>resolveRun({error}));child.once('exit',status=>resolveRun({status}));
   });
-  let result = await run(isMap ? ['--gl', 'angle', '--concurrency', '1', '--timeout', '120000'] : [
-    ...(useAngle ? ['--gl', 'angle'] : []), '--concurrency', fastPhotoCamera ? '4' : '2',
+  // Maps need WebGL: ANGLE where it works; REMOTION_MAP_GL overrides it (e.g. swangle on a headless Linux server).
+  const mapGl = process.env.REMOTION_MAP_GL?.trim() || 'angle';
+  let result = await run(isMap ? ['--gl', mapGl, ...(still ? [] : ['--concurrency', '1']), '--timeout', '120000'] : [
+    ...(useAngle ? ['--gl', 'angle'] : []), ...(still ? [] : ['--concurrency', fastPhotoCamera ? '4' : '2']),
   ]);
   if (useAngle && !isMap && (result.error || result.status !== 0)) {
     console.error('ANGLE render failed; retrying with the original render settings.');

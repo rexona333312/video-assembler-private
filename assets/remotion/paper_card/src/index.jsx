@@ -10,17 +10,30 @@ import {DocumentaryScene} from './DocumentaryScene';
 import {GeographicMap} from './GeographicMap';
 import {PaperCard} from './PaperCard';
 import {PhotoStill} from './PhotoStill';
+import {DissectionScene} from './DissectionScene';
+import {SplitCompare} from './SplitCompare';
 import {Composition, registerRoot} from 'remotion';
 import {withStage} from './Theme';
 
 // Themed scenes. Avatars, maps, the photo camera and transition windows are left as they were.
 const Themed = {DocumentaryScene: withStage(DocumentaryScene), ReferenceScene: withStage(ReferenceScene),
   PhotoCarousel: withStage(PhotoCarousel), HistoryTimeline: withStage(HistoryTimeline), PersonIntro: withStage(PersonIntro),
-  PaperCard: withStage(PaperCard), PhotoStill: withStage(PhotoStill), TextScene: withStage(TextScene, {film: false, drift: false})};
+  PaperCard: withStage(PaperCard), PhotoStill: withStage(PhotoStill), TextScene: withStage(TextScene, {film: false, drift: false}),
+  // Full-screen documentary modules: the camera inside the dissection and the side drift of the split replace the stage drift.
+  DissectionScene: withStage(DissectionScene, {drift: false}), SplitCompare: withStage(SplitCompare, {drift: false})};
+// The map reads its skin from the `theme` prop itself: its props carry the whole country layer, too large to hash per frame.
 
 const Root = () => (<>
   <Composition id="DocumentaryScene" component={Themed.DocumentaryScene} width={1920} height={1080} fps={30}
     durationInFrames={180} calculateMetadata={({props})=>({durationInFrames:props.frames??180})}/>
+  <Composition id="DissectionScene" component={Themed.DissectionScene} width={1920} height={1080} fps={30}
+    durationInFrames={150} defaultProps={{motionParams: {focus_box: [.3, .28, .4, .44], tag: 'detail', arrival_frames: 14,
+      push_start: 24, push_frames: 40, mark_start: 56, mark_frames: 16, tag_start: 64, tag_frames: 12}, pictureWidth: 1600, pictureHeight: 1000}}
+    calculateMetadata={({props}) => ({durationInFrames: props.frames ?? 150})} />
+  <Composition id="SplitCompare" component={Themed.SplitCompare} width={1920} height={1080} fps={30}
+    durationInFrames={150} defaultProps={{labels: ['', ''], kinds: [], motionParams: {layout: '50/50', mode: 'pair', split_frame: 60, split_frames: 14},
+      frameOffset: 0, groupFrames: 150}}
+    calculateMetadata={({props}) => ({durationInFrames: props.frames ?? 150})} />
   <Composition id="GeographicMap" component={GeographicMap} width={1920} height={1080} fps={30}
     durationInFrames={180} calculateMetadata={({props})=>({durationInFrames:props.frames??180})}/>
   <Composition id="AvatarScene" component={AvatarScene} width={1920} height={1080} fps={30}

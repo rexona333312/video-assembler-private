@@ -136,7 +136,7 @@ export const vary = (seed, n = 0) => {
 export const pick = (seed, options, n = 0) => options[Math.floor(vary(seed, n) * options.length) % options.length];
 export const useSeed = () => useContext(StageContext).seed;
 // File names are new on every render, so they are left out of the seed along with the theme.
-const UNSTABLE = /^(background|backdrop|picture\d?|source|left|right|avatar|tileBase|frames|theme|seed|episodeSeed|motionProfile|energy)$/;
+const UNSTABLE = /^(background|backdrop|picture\d?|source|left|right|leftWidth|leftHeight|rightWidth|rightHeight|avatar|tileBase|tileStatus|frames|theme|seed|episodeSeed|motionProfile|energy)$/;
 
 // 0 while the scene plays, rising to 1 over its last `exit_frames`. Always 0 when no exit was asked for.
 // `delay` (0–1) holds an element back so a group can leave in order.

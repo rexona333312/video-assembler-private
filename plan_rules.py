@@ -5,9 +5,15 @@ Rules (each violation names the rule, the scene and what to change):
   cooldown    — one module again within COOLDOWN scenes;
   limit       — per-episode limits (one photo carousel, few archive cards, …);
   plane       — more than two overlays over AI footage in a row without air or a full-screen switch;
-  air         — less than MIN_AIR of the running time free of graphics;
+  air         — less than MIN_AIR of the running time free of active motion graphics;
   hook        — the opening breaks the episode's hook style;
   redundancy  — on-screen text repeats the narration instead of 2–5 anchor words (Mayer's redundancy principle).
+
+Two shares are measured separately (union of intervals, no double counting):
+  motion graphics — text overlays, cards (archive prints), maps, charts, timelines, carousels, documentary modules;
+  clean photo     — a real photo shown clean (full-bleed, dark mat, editorial frame) with no overlay on it.
+A clean photo is a change of picture plane, not a graphic load: it never eats the air budget.
+Density over the episode target by more than DENSITY_TOLERANCE points is a warning; the auto-fix unloads it.
 """
 import copy
 import re
@@ -20,7 +26,10 @@ MIN_AIR = .33         # share of the running time without any graphics
 MAX_OVERLAY_RUN = 2   # overlays over AI footage in a row
 MAX_TEXT_WORDS = 5
 COPY_RUN = 7          # this many narration words in a row inside scene text is a copied sentence
-GRAPHIC_TREATMENTS = {"dark_mat", "editorial_frame", "archive_card"}
+DENSITY_TOLERANCE = 15  # percentage points over the passport's density_target before the auto-fix unloads the plan
+CLEAN_TREATMENTS = {"dark_mat", "editorial_frame"}   # a real photo, presented clean: a switch of plane, not graphics
+ACTIVE_TREATMENTS = {"archive_card"}                 # a paper print that flies in: a card, i.e. motion graphics
+GRAPHIC_TREATMENTS = CLEAN_TREATMENTS | ACTIVE_TREATMENTS  # every treatment that replaces the frame (plane = switch)
 RANK = {name: i for i, name in enumerate(ENERGIES)}
 _GROUP_KEYS = ("carousel_group", "comparison_group")
 _SCENE_TEXT_KEYS = ("text", "statement", "heading", "title", "description", "caption")
@@ -94,16 +103,43 @@ def _union(windows):
     return result
 
 
+def _active_template(chunk):
+    template = chunk.get("template")
+    return bool(template) and not template.startswith("avatar_")
+
+
 def graphic_windows(chunks, text_cues, treatments):
+    """Active motion graphics: scene templates, archive prints and text overlays."""
     windows = []
     for index, chunk in enumerate(chunks):
-        template = chunk.get("template")
-        if (template and not template.startswith("avatar_")) or treatments.get(index) in GRAPHIC_TREATMENTS:
+        if _active_template(chunk) or treatments.get(index) in ACTIVE_TREATMENTS:
             windows.append([chunk["start"], chunk["end"]])
     for cue in text_cues:
         if "start" in cue and "end" in cue:
             windows.append([cue["start"], cue["end"]])
     return _union(windows)
+
+
+def photo_windows(chunks, treatments):
+    """Photos without a template and without an archive print: full-bleed, dark mat or editorial frame."""
+    return _union([[c["start"], c["end"]] for i, c in enumerate(chunks)
+                   if c.get("type") == "photo" and not _active_template(c) and treatments.get(i) not in ACTIVE_TREATMENTS])
+
+
+def _minus(windows, holes):
+    """Parts of `windows` not covered by `holes` (both merged and sorted)."""
+    result = []
+    for start, end in windows:
+        cursor = start
+        for a, b in holes:
+            if b <= cursor or a >= end:
+                continue
+            if a > cursor:
+                result.append([cursor, a])
+            cursor = max(cursor, b)
+        if cursor < end:
+            result.append([cursor, end])
+    return result
 
 
 def _covered(windows, start, end):
@@ -173,9 +209,12 @@ def check_plan(chunks, text_cues=(), episode=None, words=(), window_start=0.0):
         run = []
     windows = graphic_windows(chunks, text_cues, treatments)
     graphics = sum(b - a for a, b in windows)
+    # A clean photo under a text overlay is counted once, as graphics.
+    clean_photo = sum(b - a for a, b in _minus(photo_windows(chunks, treatments), windows))
     air = 1 - graphics / total if total else 1
     if air < MIN_AIR - 1e-9:
-        violations.append({"rule": "air", "message": f"воздух {air:.0%} < {MIN_AIR:.0%}: слишком мало хронометража без графики"})
+        violations.append({"rule": "air", "message": f"воздух {air:.0%} < {MIN_AIR:.0%}: слишком мало хронометража без "
+                                                     f"моушн-графики (чистые фото в воздух входят)"})
     hook_report = None
     if window_start <= 1e-6 and total and episode["hook_style"]:
         hook = HOOK_STYLES[episode["hook_style"]]
@@ -207,10 +246,17 @@ def check_plan(chunks, text_cues=(), episode=None, words=(), window_start=0.0):
                 violations.append({"rule": "redundancy", "chunk_id": index, "message":
                                    f"сцена {index}: params.{key} дословно повторяет предложение диктора; сократи до опорных слов"})
     density_gap = round(graphics / total * 100 - episode["density_target"], 1) if total else 0
-    if abs(density_gap) > 15:
-        warnings.append(f"доля графики {graphics / total:.0%} далеко от цели выпуска {episode['density_target']}%")
+    if density_gap > DENSITY_TOLERANCE:
+        warnings.append(f"моушн-графика {graphics / total:.0%} выше цели выпуска {episode['density_target']}% "
+                        f"более чем на {DENSITY_TOLERANCE} п.; авто-исправление снимет слабые context-оверлеи")
+    elif density_gap < -DENSITY_TOLERANCE:
+        warnings.append(f"моушн-графика {graphics / total:.0%} заметно ниже цели выпуска {episode['density_target']}%")
+    motion = round(graphics / total * 100, 1) if total else 0
+    photo = round(clean_photo / total * 100, 1) if total else 0
     return {"ok": not violations, "violations": violations, "warnings": warnings,
-            "air_percent": round(air * 100, 1), "graphics_percent": round((1 - air) * 100, 1),
+            "air_percent": round(air * 100, 1), "graphics_percent": motion,
+            "motion_graphics_percent": motion, "clean_photo_percent": photo,
+            "clean_footage_percent": round(max(0., 100 - motion - photo), 1), "density_gap": density_gap,
             "density_target": episode["density_target"], "hook": hook_report, "planes": planes,
             "treatments": {str(k): v for k, v in treatments.items()},
             "energies": [scene_energy(c) for c in chunks]}
@@ -218,17 +264,40 @@ def check_plan(chunks, text_cues=(), episode=None, words=(), window_start=0.0):
 
 def format_report(report):
     lines = [f"Проверка плана: {'OK' if report['ok'] else str(len(report['violations'])) + ' нарушений'}; "
-             f"воздух {report['air_percent']}%, графика {report['graphics_percent']}% (цель {report['density_target']}%)"]
+             f"воздух {report['air_percent']}%; моушн-графика {report['motion_graphics_percent']}% "
+             f"(цель {report['density_target']}%); чистые фото {report['clean_photo_percent']}%; "
+             f"чистое видео {report['clean_footage_percent']}%"]
     lines += [f"  [{v['rule']}] {v['message']}" for v in report["violations"]]
     lines += [f"  (предупреждение) {w}" for w in report["warnings"]]
     return "\n".join(lines)
+
+
+def _density_candidate(chunks, text_cues, report):
+    """The weakest breather/context graphic to remove for density: overlays first, the longest of the quietest."""
+    quiet = ("breather", "context")
+    candidates = []
+    for number, cue in enumerate(text_cues):
+        if cue is not None and cue_energy(cue) in quiet:
+            candidates.append((0, RANK[cue_energy(cue)], -(cue["end"] - cue["start"]), "text", number))
+    for index, chunk in enumerate(chunks):
+        if not _active_template(chunk) or scene_energy(chunk) not in quiet:
+            continue
+        overlay = report["planes"][index] == "overlay"
+        candidates.append((0 if overlay else 1, RANK[scene_energy(chunk)], -(chunk["end"] - chunk["start"]), "scene", index))
+    if not candidates:
+        return None
+    _, _, _, kind, ref = min(candidates)
+    return kind, ref
 
 
 def fix_plan(chunks, text_cues, base_chunks, episode=None, words=(), window_start=0.0, max_rounds=60):
     """Remove the weakest offending graphics until the plan passes; returns (chunks, text_cues, fixes, report).
 
     A scene loses its template (back to the clean imported scene); a group loses all its scenes; a text cue is dropped;
-    an explicit archive card becomes a dark mat. Higher-energy decisions survive longer."""
+    an explicit archive card becomes a dark mat. Higher-energy decisions survive longer.
+    Once every rule passes, a plan denser than the passport's target by more than DENSITY_TOLERANCE points is unloaded:
+    the weakest breather/context overlays go first (text cues and overlay templates over footage), then other
+    breather/context graphics. Emphasis and impact are never removed for density."""
     chunks, text_cues, fixes = copy.deepcopy(chunks), list(copy.deepcopy(text_cues or [])), []
 
     def clear_scene(index, why):
@@ -252,7 +321,17 @@ def fix_plan(chunks, text_cues, base_chunks, episode=None, words=(), window_star
         text_cues = [c for c in text_cues if c is not None]
         report = check_plan(chunks, text_cues, episode, words, window_start)
         if report["ok"]:
-            break
+            if report["density_gap"] <= DENSITY_TOLERANCE:
+                break
+            candidate = _density_candidate(chunks, text_cues, report)
+            if candidate is None:
+                break
+            kind, ref = candidate
+            if kind == "text":
+                drop_cue(ref, "density")
+            else:
+                clear_scene(ref, "density")
+            continue
         # Hard content rules first, the overall air last: removing a wrong module may already restore the air.
         order = ("module", "redundancy", "limit", "cooldown", "plane", "hook", "air")
         violation = min(report["violations"], key=lambda v: order.index(v["rule"]))
@@ -283,13 +362,13 @@ def fix_plan(chunks, text_cues, base_chunks, episode=None, words=(), window_star
         limit_end = min(HOOK_SECONDS, max(c["end"] for c in chunks)) if rule == "hook" else float("inf")
         treatments = {int(k): v for k, v in report["treatments"].items()}
         candidates = [("scene", scene_energy(c), c["end"] - c["start"], i) for i, c in enumerate(chunks)
-                      if (c.get("template") or (c.get("params", {}).get("still_treatment") in GRAPHIC_TREATMENTS))
+                      if (c.get("template") or (c.get("params", {}).get("still_treatment") in ACTIVE_TREATMENTS))
                       and c["start"] < limit_end]
         candidates += [("text", cue_energy(c), c["end"] - c["start"], n) for n, c in enumerate(text_cues)
                        if c["start"] < limit_end]
         if not candidates:
             # Only automatic treatments remain: show the remaining real photos full-bleed.
-            automatic = [i for i, t in treatments.items() if t in GRAPHIC_TREATMENTS and chunks[i]["start"] < limit_end]
+            automatic = [i for i, t in treatments.items() if t in ACTIVE_TREATMENTS and chunks[i]["start"] < limit_end]
             if not automatic:
                 break
             index = automatic[-1]
@@ -305,4 +384,4 @@ def fix_plan(chunks, text_cues, base_chunks, episode=None, words=(), window_star
             chunks[ref]["params"] = {**chunks[ref]["params"], "still_treatment": "full_bleed"}
             fixes.append({"chunk_id": ref, "changed": "→full_bleed", "why": rule})
     text_cues = [c for c in text_cues if c is not None]
-    return chunks, text_cues, fixes, report or check_plan(chunks, text_cues, episode, words, window_start)
+    return chunks, text_cues, fixes, check_plan(chunks, text_cues, episode, words, window_start)

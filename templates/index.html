@@ -1177,7 +1177,7 @@
     }
     if (d.varagent_ready) {
       if (d.episode) showPassport(d.episode);
-      if (d.plan_report && d.plan_report.fixes?.length) showErr(`План исправлен автоматически: ${d.plan_report.fixes.length} правок, воздух ${d.plan_report.air_percent}%`);
+      if (d.plan_report && d.plan_report.fixes?.length) showErr(`План исправлен автоматически: ${d.plan_report.fixes.length} правок, воздух ${d.plan_report.air_percent}%, моушн-графика ${d.plan_report.motion_graphics_percent ?? d.plan_report.graphics_percent}%, чистые фото ${d.plan_report.clean_photo_percent ?? 0}%`);
       S.phase = 'ready';
       restoreProject(d.scene_name);
       return;

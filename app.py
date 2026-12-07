@@ -193,6 +193,9 @@ LUNA_INSTRUCTIONS = (
     "На внутренних стыках серии ставь cut (или не задавай переход): перелистывание встроено, crossfade поверх него запрещён. "
     "params.caption — необязательная короткая подпись из озвучки для журнального варианта. Дополнительные SFX серии не назначай без просьбы. "
     "map_annotations требует params.geo с реальными координатами; старые карты-картинки отключены. "
+    "Камеру карты строит код: geo.camera_preset tactical_topdown|low_terrain_flyover|regional_zoom|slow_orbit (или не задавай — выбор по energy сцены); скин карты — тема выпуска. "
+    "photo_dissection — полноэкранный разбор реального фото/документа: params.focus_box [x,y,w,h] 0..1, tag 2–5 слов, mark frame|circle|underline; ИИ-стоп-кадры нельзя. "
+    "split_compare — чистый полноэкранный сплит: две соседние photo-сцены с одним params.comparison_group, params.label до 4 слов на каждой, layout 50/50|60/40|40/60 и mode pair|before_after в первой. "
     "Приёмы, измеренные по клипам 51,53,65,66–67, доступны как chunk.template и работают в любой нише. "
     "chapter_heading — короткий заголовок новой главы из сценария, белый Coolvetica строчными поверх фото/видео, "
     "мягкое появление 0.4с, затем жёлтая линия слева направо 0.5с, плавное увеличение заголовка и удержание до стыка. "
@@ -737,7 +740,9 @@ def _import_varagent_motion(session, uploaded):
         report = session.get("plan_report") or {}
         return jsonify(varagent_ready=True, scene_name=session["scene_name"], episode=session.get("episode"),
                        plan_report={k: report.get(k) for k in ("ok", "mode", "fixes", "violations", "warnings",
-                                                               "air_percent", "graphics_percent")})
+                                                               "air_percent", "graphics_percent",
+                                                               "motion_graphics_percent", "clean_photo_percent",
+                                                               "clean_footage_percent")})
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         return jsonify(error=str(exc)), 400
     finally:
@@ -1876,6 +1881,7 @@ def assemble():
                 cancel_event=session["cancel"],
                 photo_cards=True,
                 episode=normalize_episode(session.get("episode")),
+                window_start=((session.get("varagent") or {}).get("window") or {}).get("start", 0),
             )
             _generate_markers(session["chunks"], scene_dir, scene_name, progress)
             msg_queue.put(json.dumps({

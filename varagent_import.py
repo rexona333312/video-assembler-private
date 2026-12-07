@@ -23,6 +23,12 @@ from source_credit import photo_caption
 from still_treatment import TREATMENTS, ENTRANCES, media_meta
 from text_overlays import normalize_text_cues
 
+# Clips keep their own resolution: the builder scales every scene to the output size exactly once
+# (1920×1080, or 960×540 for a preview). Fitting all clips to the first clip's size first (e.g. 1280×720) and
+# upscaling them again at render time resampled the picture twice. Only square pixels and even sides are enforced;
+# for a clip that already has them this scale is a pass-through, not a resample.
+NATIVE_SIZE = "scale=trunc(iw*sar/2)*2:trunc(ih/2)*2,setsar=1"
+
 AUTOMATIC_PLANNING_ENABLED = False  # Disabled at the user's request.
 
 MOTION_INSTRUCTIONS = """
@@ -47,7 +53,9 @@ motion_profile — физика движения выпуска; её счита
   emphasis — смысловой акцент на опорном слове;
   impact — удар: цифра, дата, поворот сюжета; редко, не подряд.
 Опирайся на director_brief.scene_energy_curve (подсказка из музыки), но решает смысл речи.
-Не меньше трети хронометража остаётся без графики. Длинные паузы речи (director_brief.pauses)
+Не меньше трети хронометража остаётся без моушн-графики. Чистая подача реального фото (full_bleed,
+dark_mat, editorial_frame без текста поверх) — смена плоскости, а не графика: она входит в воздух.
+Если моушн-графики больше цели паспорта на 15+ п., авто-исправление снимет самые слабые context-оверлеи. Длинные паузы речи (director_brief.pauses)
 — естественные места для смены плоскости, воздуха и переходов.
 Чередование плоскостей: не больше двух оверлеев подряд поверх ИИ-видео; затем breather (сцена без
 графики) или полноэкранное переключение (фото в подаче, карта, таймлайн, сравнение, document_focus).
@@ -72,7 +80,8 @@ media_mode:video сохраняет движение; frame берёт стоп-
 Не выдавай сгенерированную историческую сцену за подлинное фото, карту или читаемый документ.
 Для map_geographic/map_annotations и data_comparison mode:frame: они строятся из данных.
 Фото-only: history_timeline, person_intro_*, photo_carousel_*, evidence_board,
-paired_evidence, split_verdict, document_focus, portrait_profile, data_comparison, карты.
+paired_evidence, split_verdict, split_compare, photo_dissection, document_focus, portrait_profile,
+data_comparison, карты.
 У stat_callout с video обязательно layout:overlay. Подложку фотографии добавит приложение.
 Для серий и сравнений действуют исходные правила группировки соседних сцен.
 data_comparison не объединяет соседние сцены: все его items обязаны помещаться в ОДИН chunk
@@ -80,6 +89,13 @@ data_comparison не объединяет соседние сцены: все е
 отдельные stat_callout или текст на соответствующих сценах. Короткие сцены имеют ограниченный
 бюджет чтения: если элемент не успевает прочитаться до стыка, выбери текст или обычное видео.
 Не выбирай document_focus без действительно читаемого документа; не придумывай его текст.
+КАРТЫ: камеру строит код — geo.camera_preset tactical_topdown/low_terrain_flyover/regional_zoom/slow_orbit или
+не задавай его (выбор по energy и сиду выпуска); ключевые кадры camera и цвета не задавай, скин = тема выпуска.
+ПОЛНОЭКРАННЫЕ ДОКУМЕНТАЛЬНЫЕ МОДУЛИ (ИИ-видео на экране нет, это смена плоскости):
+photo_dissection — только real_photo или настоящий документ: params.focus_box [x,y,w,h] 0..1 видимой детали,
+tag 2–5 слов (факт из речи), mark frame/circle/underline; кредит и тайминг ставит код (anchor_word — слово детали).
+split_compare — две соседние photo-сцены одной comparison_group: label до 4 слов на каждой, в первой — layout
+50/50|60/40|40/60, mode pair|before_after, archival только если обе стороны real_photo.
 Не накладывай текст поверх уже занятой графики без необходимости. reason по-русски
 объясняет, какая фраза требует приёма. Надписи на языке озвучки, без новых фактов.
 text_cues: chunk_id, template из episode_pool.allowed_templates (текстовые), text, energy,
@@ -353,10 +369,6 @@ def import_media(info, scene_dir, progress, cancel=None):
     downloads = Path(scene_dir) / "downloads"
     downloads.mkdir(exist_ok=True)
     progress(f"Чистые исходники: {len(info['chunks'])} сцен, {info['duration']:.2f} с. Подготавливаю клипы…")
-    first = next((p for p in info['source_files'] if Path(p).suffix.lower() in VIDEO_EXTENSIONS), None)
-    if first:
-        size = probe_video(first)
-        width, height = size['width']//2*2, size['height']//2*2
     chunks, assets = copy.deepcopy(info['chunks']), {}
     for chunk, source in zip(chunks, info['source_files']):
         _check_cancelled(cancel)
@@ -383,7 +395,7 @@ def import_media(info, scene_dir, progress, cancel=None):
         timing = f'setpts=(PTS-STARTPTS)/{min(1,duration/full):.12f}'
         if window.get('head', 0) > 1e-6:
             timing += f",trim=start={window['head']:.6f},setpts=PTS-STARTPTS"
-        filters = f'{timing},fps=30,scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop_duration={target}'
+        filters = f'{timing},fps=30,{NATIVE_SIZE},tpad=stop_mode=clone:stop_duration={target}'
         args += ['-i', source, '-map', '0:v:0', '-an', '-vf', filters, '-frames:v', str(frames),
                  '-c:v', 'libx264', '-threads', '4', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
                  str(destination)]

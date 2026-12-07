@@ -80,7 +80,8 @@ def main(argv=None):
                             audio_path=session["audio_path"], audio_duration=session["audio_duration"],
                             transitions=session.get("transitions", []), audio_tracks=session.get("audio_tracks", []),
                             text_cues=session.get("text_cues", []), preview=args.preview, photo_cards=True,
-                            episode=normalize_episode(session.get("episode")))
+                            episode=normalize_episode(session.get("episode")),
+                            window_start=(session.get("varagent", {}).get("window") or {}).get("start", 0))
     if args.record:
         record_episode(session["episode"], project, session["chunks"], session.get("text_cues", []), path=args.history, title=name)
     summary = {"output": output, "window": info["window"], "episode": session.get("episode"),

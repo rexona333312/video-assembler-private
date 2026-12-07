@@ -25,6 +25,9 @@ def _normalizer(template):
         return documentary_params
     if template in REFERENCE_TEMPLATES and template not in ("paired_evidence", "split_verdict"):
         return motion_params
+    if template == "photo_dissection":
+        from fullscreen_documentary import dissection_params
+        return dissection_params
     return None
 
 
@@ -61,9 +64,10 @@ def resolve_scene_timing(chunk, words, episode, energy=None, anchor_word=None):
     starts = [k for k in defaults if (k == "start_frame" or k.endswith("_start")) and k not in given
               and type(defaults[k]) is int]
     first = min((defaults[k] for k in starts), default=0)
-    shift = max(0, anchor - profile["lead"] - first) if anchor is not None else 0
     # Try the full feel first; shorter scenes fall back towards the template's own timing.
-    for scale, move in ((multiplier, shift), ((multiplier + 1) / 2, shift), (multiplier, 0), (1, shift)):
+    for scale, anchored in ((multiplier, True), ((multiplier + 1) / 2, True), (multiplier, False), (1, True)):
+        # The shift is taken after scaling, so the first element lands `lead` frames before the anchor word at any scale.
+        move = max(0, anchor - profile["lead"] - round(first * scale)) if anchored and anchor is not None else 0
         candidate = dict(params)
         for key, value in defaults.items():
             if key in given or type(value) is not int or isinstance(value, bool):

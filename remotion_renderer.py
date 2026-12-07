@@ -62,3 +62,21 @@ def render_remotion(composition, output, frames, width, height, props, media):
                                  "-movflags", "+faststart", str(output)], capture_output=True, text=True, timeout=3600)
         if result.returncode:
             raise RuntimeError(f"Не удалось подготовить Remotion-клип: {result.stderr[-2000:]}")
+
+
+def render_remotion_still(composition, output, frame, frames, width, height, props, media):
+    """One key frame of a composition as PNG (contact sheets, previews); same props as a clip render."""
+    props = episode_props(props)
+    if not shutil.which("node") or not (REMOTION_PROJECT / "node_modules/.bin/remotion").is_file():
+        raise ValueError("Для Remotion установите Node.js и выполните npm ci в assets/remotion/paper_card")
+    with tempfile.TemporaryDirectory(prefix=".remotion_", dir=Path(output).parent) as folder:
+        job = Path(folder) / "job.json"
+        job.write_text(json.dumps({"composition": composition, "output": str(Path(output).resolve()), "still": int(frame),
+                                   "frames": frames, "width": width, "height": height, "props": props,
+                                   "media": {key: str(Path(path).resolve()) for key, path in media.items()}},
+                                  ensure_ascii=False), encoding="utf-8")
+        result = subprocess.run(["node", str(REMOTION_PROJECT / "render.mjs"), "--job", str(job.resolve())],
+                                capture_output=True, text=True, errors="replace", timeout=900)
+        if result.returncode or not Path(output).is_file():
+            raise RuntimeError(f"Remotion не смог собрать кадр {composition}: {(result.stderr or result.stdout)[-2500:]}")
+    return str(output)
